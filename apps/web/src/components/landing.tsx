@@ -40,12 +40,20 @@ export function Landing() {
           <Logo />
           Chain
         </span>
-        <Link
-          href={join}
-          className={buttonVariants({ variant: "outline", size: "sm" })}
-        >
-          Get an address
-        </Link>
+        <nav aria-label="Account" className="flex items-center gap-1">
+          <Link
+            href={href({ join: "in" })}
+            className={buttonVariants({ variant: "ghost", size: "sm" })}
+          >
+            Sign in
+          </Link>
+          <Link
+            href={join}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            Get an address
+          </Link>
+        </nav>
       </header>
 
       <main id="main" className="flex flex-col gap-16">
