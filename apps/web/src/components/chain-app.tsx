@@ -1,13 +1,13 @@
 "use client";
 
 import {
-  type Chain,
-  type Event,
   accept,
   address,
+  type Chain,
   chains,
-  knocks,
+  type Event,
   names,
+  tugs,
 } from "@chain/core";
 import { PlusIcon } from "lucide-react";
 import Link from "next/link";
@@ -20,11 +20,11 @@ import {
   useState,
 } from "react";
 import { ChainView } from "@/components/chain-view";
-import { NewChain, NewKnock, Welcome } from "@/components/forms";
+import { NewChain, NewTug, Welcome } from "@/components/forms";
 import { Logo, useHref } from "@/components/shared";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { type Me, fetchEvents, loadKey, publish } from "@/lib/client";
+import { fetchEvents, loadKey, type Me, publish } from "@/lib/client";
 import { cn } from "@/lib/utils";
 
 export function ChainApp() {
@@ -76,7 +76,7 @@ function Mailbox({ me }: { me: Me }) {
       ),
     [events, me.pk],
   );
-  const pending = useMemo(() => knocks(events ?? [], me.pk), [events, me.pk]);
+  const pending = useMemo(() => tugs(events ?? [], me.pk), [events, me.pk]);
 
   const view = params.get("new");
   const chain = all.find((c) => c.id === params.get("c"));
@@ -85,11 +85,11 @@ function Mailbox({ me }: { me: Me }) {
     document.title = chain ? `${chain.title || "Untitled"} · Chain` : "Chain";
   }, [chain]);
 
-  const open = all.filter((c) => !c.closed);
+  const open = all.filter((c) => !c.locked);
   const sections: [string, Chain[]][] = [
-    ["Your turn", open.filter((c) => c.ball.includes(me.pk))],
-    ["Waiting on others", open.filter((c) => !c.ball.includes(me.pk))],
-    ["Closed", all.filter((c) => c.closed)],
+    ["Your turn", open.filter((c) => c.hook.includes(me.pk))],
+    ["Waiting on others", open.filter((c) => !c.hook.includes(me.pk))],
+    ["Locked", all.filter((c) => c.locked)],
   ];
 
   return (
@@ -133,10 +133,10 @@ function Mailbox({ me }: { me: Me }) {
               New chain
             </Link>
             <Link
-              href={href({ new: "knock" })}
+              href={href({ new: "tug" })}
               className={cn(buttonVariants({ variant: "outline" }), "flex-1")}
             >
-              Knock
+              Tug
             </Link>
           </div>
 
@@ -145,11 +145,11 @@ function Mailbox({ me }: { me: Me }) {
           ) : (
             <>
               {pending.length > 0 && (
-                <Section title="Knocks" count={pending.length}>
+                <Section title="Tugs" count={pending.length}>
                   {pending.map((k) => (
-                    <Knock
+                    <Tug
                       key={k.id}
-                      knock={k}
+                      tug={k}
                       from={label(k.pubkey)}
                       me={me}
                       onDone={refresh}
@@ -190,7 +190,7 @@ function Mailbox({ me }: { me: Me }) {
               )}
               {all.length === 0 && pending.length === 0 && (
                 <p className="px-2 text-pretty text-muted-foreground">
-                  No chains yet. Start one with someone you know, or knock on
+                  No chains yet. Start one with someone you know, or tug on
                   someone new.
                 </p>
               )}
@@ -214,8 +214,8 @@ function Mailbox({ me }: { me: Me }) {
             </Link>
             {view === "chain" ? (
               <NewChain me={me} events={events ?? []} onDone={refresh} />
-            ) : view === "knock" ? (
-              <NewKnock me={me} />
+            ) : view === "tug" ? (
+              <NewTug me={me} />
             ) : chain ? (
               <ChainView
                 key={chain.id}
@@ -258,13 +258,13 @@ function Section({
   );
 }
 
-function Knock({
-  knock,
+function Tug({
+  tug,
   from,
   me,
   onDone,
 }: {
-  knock: Event;
+  tug: Event;
   from: string;
   me: Me;
   onDone(): Promise<void>;
@@ -275,7 +275,7 @@ function Knock({
     setBusy(true);
     setError(undefined);
     try {
-      await publish(accept(me.sk, knock));
+      await publish(accept(me.sk, tug));
       await onDone();
     } catch (e) {
       setError((e as Error).message);
@@ -287,8 +287,8 @@ function Knock({
       <span translate="no" className="truncate font-mono text-xs">
         {from}
       </span>
-      {knock.content && (
-        <p className="break-words whitespace-pre-wrap">{knock.content}</p>
+      {tug.content && (
+        <p className="break-words whitespace-pre-wrap">{tug.content}</p>
       )}
       {error && (
         <p role="alert" className="text-xs text-destructive">

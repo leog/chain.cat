@@ -1,4 +1,4 @@
-// Chain protocol v0: knocks, the ball, closing. Every event is a signed Nostr event (NIP-01).
+// Chain protocol v0: tugs, the hook, locking. Every event is a signed Nostr event (NIP-01).
 import { getToken } from "nostr-tools/nip98";
 import {
   finalizeEvent,
@@ -14,8 +14,8 @@ export { generateSecretKey, getPublicKey };
 
 export const DOMAIN = "chain.cat";
 // 0 is the standard Nostr profile. The rest are unallocated in the NIPs kind table as of 2026-12-06.
-export const KIND = { PROFILE: 0, KNOCK: 3400, ACCEPT: 3401, OPEN: 3410, LINK: 3411, CLOSE: 3412 } as const;
-export const KNOCK_MAX = 280;
+export const KIND = { PROFILE: 0, TUG: 3400, ACCEPT: 3401, OPEN: 3410, LINK: 3411, LOCK: 3412 } as const;
+export const TUG_MAX = 280;
 
 export type Chain = {
   id: string; // id of the opening event
@@ -23,9 +23,9 @@ export type Chain = {
   participants: string[];
   links: Event[]; // in chain order, opening event first
   head: string; // the next link must point here
-  ball: string[]; // who may add the next link; empty once closed
-  closed: boolean;
-  follows?: string; // the closed chain this one continues
+  hook: string[]; // who may add the next link; empty once locked
+  locked: boolean;
+  follows?: string; // the locked chain this one continues
   forks: Event[]; // valid links that lost the race for a position
 };
 
@@ -34,7 +34,7 @@ export const values = (e: Event, name: string) =>
 export const marked = (e: Event, marker: string) =>
   e.tags.find((t) => t[0] === "e" && t[3] === marker)?.[1];
 const uniq = (xs: string[]) => [...new Set(xs)];
-const isKnock = (e: Event) => e.kind === KIND.KNOCK && e.content.length <= KNOCK_MAX;
+const isTug = (e: Event) => e.kind === KIND.TUG && e.content.length <= TUG_MAX;
 
 /** Trust boundary: is this a well-formed event with a matching id and signature? */
 export const valid = (e: Event) => validateEvent(e) && verifyEvent(e);
@@ -75,18 +75,18 @@ export function names(events: Event[]): Map<string, string> {
 }
 
 /** A stranger's one short request to talk. */
-export function knock(sk: Uint8Array, to: string, text: string) {
-  if (text.length > KNOCK_MAX) throw new Error(`a knock is limited to ${KNOCK_MAX} characters`);
-  return sign(sk, KIND.KNOCK, [["p", to]], text);
+export function tug(sk: Uint8Array, to: string, text: string) {
+  if (text.length > TUG_MAX) throw new Error(`a tug is limited to ${TUG_MAX} characters`);
+  return sign(sk, KIND.TUG, [["p", to]], text);
 }
 
 export const accept = (sk: Uint8Array, k: Event) =>
   sign(sk, KIND.ACCEPT, [["e", k.id], ["p", k.pubkey]], "");
 
-/** Start a chain. The ball goes to everyone invited unless `ball` says otherwise. */
+/** Start a chain. The hook goes to everyone invited unless `hook` says otherwise. */
 export const open = (
   sk: Uint8Array,
-  o: { title: string; to: string[]; text: string; ball?: string[]; follows?: string },
+  o: { title: string; to: string[]; text: string; hook?: string[]; follows?: string },
 ) =>
   sign(
     sk,
@@ -94,20 +94,20 @@ export const open = (
     [
       ["title", o.title],
       ...o.to.map((p) => ["p", p]),
-      ...(o.ball ?? o.to).map((p) => ["ball", p]),
+      ...(o.hook ?? o.to).map((p) => ["hook", p]),
       ...(o.follows ? [["follows", o.follows]] : []),
     ],
     o.text,
   );
 
-/** Add a link at the head. The ball goes to everyone else unless `ball` says otherwise. */
-export function link(sk: Uint8Array, c: Chain, text: string, ball?: string[]) {
+/** Add a link at the head. The hook goes to everyone else unless `hook` says otherwise. */
+export function link(sk: Uint8Array, c: Chain, text: string, hook?: string[]) {
   const me = getPublicKey(sk);
-  const next = ball ?? c.participants.filter((p) => p !== me);
-  return sign(sk, KIND.LINK, [...position(c), ...next.map((p) => ["ball", p])], text);
+  const next = hook ?? c.participants.filter((p) => p !== me);
+  return sign(sk, KIND.LINK, [...position(c), ...next.map((p) => ["hook", p])], text);
 }
 
-export const close = (sk: Uint8Array, c: Chain, text = "") => sign(sk, KIND.CLOSE, position(c), text);
+export const lock = (sk: Uint8Array, c: Chain, text = "") => sign(sk, KIND.LOCK, position(c), text);
 
 /**
  * Rebuild one chain from a pile of events, in any order. Order comes from each
@@ -119,9 +119,9 @@ export function fold(events: Event[], id: string): Chain | undefined {
   const root = all.find((e) => e.id === id && e.kind === KIND.OPEN);
   if (!root) return;
   const participants = uniq([root.pubkey, ...values(root, "p")]);
-  const allowed = (ball: string[]) => ball.length > 0 && ball.every((p) => participants.includes(p));
-  const ball = uniq(values(root, "ball"));
-  if (!allowed(ball)) return;
+  const allowed = (hook: string[]) => hook.length > 0 && hook.every((p) => participants.includes(p));
+  const hook = uniq(values(root, "hook"));
+  if (!allowed(hook)) return;
 
   const chain: Chain = {
     id,
@@ -129,8 +129,8 @@ export function fold(events: Event[], id: string): Chain | undefined {
     participants,
     links: [root],
     head: id,
-    ball,
-    closed: false,
+    hook,
+    locked: false,
     follows: values(root, "follows")[0],
     forks: [],
   };
@@ -138,46 +138,46 @@ export function fold(events: Event[], id: string): Chain | undefined {
     all.filter((e) => marked(e, "root") === id),
     (e) => marked(e, "reply"),
   );
-  while (!chain.closed) {
-    // ponytail: lowest id wins a fork, so a ball holder who signs twice can still swap
+  while (!chain.locked) {
+    // ponytail: lowest id wins a fork, so a hook holder who signs twice can still swap
     // history from that point. Upgrade: a home relay that refuses a second link at a position.
     const [winner, ...lost] = (at.get(chain.head) ?? [])
       .filter(
         (e) =>
-          chain.ball.includes(e.pubkey) &&
-          (e.kind === KIND.CLOSE || (e.kind === KIND.LINK && allowed(values(e, "ball")))),
+          chain.hook.includes(e.pubkey) &&
+          (e.kind === KIND.LOCK || (e.kind === KIND.LINK && allowed(values(e, "hook")))),
       )
       .sort((a, b) => (a.id < b.id ? -1 : 1));
     if (!winner) break;
     chain.forks.push(...lost);
     chain.links.push(winner);
     chain.head = winner.id;
-    chain.closed = winner.kind === KIND.CLOSE;
-    chain.ball = chain.closed ? [] : uniq(values(winner, "ball"));
+    chain.locked = winner.kind === KIND.LOCK;
+    chain.hook = chain.locked ? [] : uniq(values(winner, "hook"));
   }
   return chain;
 }
 
-/** People `me` has agreed to talk with: one side knocked and the other accepted. */
+/** People `me` has agreed to talk with: one side tugged and the other accepted. */
 export function contacts(events: Event[], me: string): Set<string> {
   const all = clean(events);
-  const knocked = new Map(all.filter(isKnock).map((k) => [k.id, k]));
+  const tugged = new Map(all.filter(isTug).map((k) => [k.id, k]));
   const out = new Set<string>();
   for (const a of all.filter((e) => e.kind === KIND.ACCEPT)) {
-    const k = knocked.get(values(a, "e")[0] ?? "");
-    if (!k || values(k, "p")[0] !== a.pubkey) continue; // only the person knocked on can accept
+    const k = tugged.get(values(a, "e")[0] ?? "");
+    if (!k || values(k, "p")[0] !== a.pubkey) continue; // only the person tugged on can accept
     if (k.pubkey === me) out.add(a.pubkey);
     if (a.pubkey === me) out.add(k.pubkey);
   }
   return out;
 }
 
-/** Knocks waiting on `me`: the earliest one from each stranger. */
-export function knocks(events: Event[], me: string): Event[] {
+/** Tugs waiting on `me`: the earliest one from each stranger. */
+export function tugs(events: Event[], me: string): Event[] {
   const known = contacts(events, me);
   const first = new Map<string, Event>();
   const byTime = (a: Event, b: Event) => a.created_at - b.created_at || (a.id < b.id ? -1 : 1);
-  for (const k of clean(events).filter(isKnock).sort(byTime)) {
+  for (const k of clean(events).filter(isTug).sort(byTime)) {
     const forMe = values(k, "p")[0] === me && k.pubkey !== me;
     if (forMe && !known.has(k.pubkey) && !first.has(k.pubkey)) first.set(k.pubkey, k);
   }
@@ -186,7 +186,7 @@ export function knocks(events: Event[], me: string): Event[] {
 
 /**
  * Chains `me` takes part in. A chain opened by a stranger does not exist for
- * `me` until `me` accepts their knock.
+ * `me` until `me` accepts their tug.
  */
 export function chains(events: Event[], me: string): Chain[] {
   const known = contacts(events, me);

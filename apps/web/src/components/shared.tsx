@@ -3,7 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 
-/** Builds in-app links. State lives in the URL: ?c=<chain>, ?new=chain|knock. */
+/** Builds in-app links. State lives in the URL: ?c=<chain>, ?new=chain|tug. */
 export function useHref() {
   const as = useSearchParams().get("as");
   return (query: Record<string, string> = {}) =>

@@ -42,7 +42,7 @@ async function call(
   return data;
 }
 
-// "restricted: knock first" → "Knock first."
+// "restricted: tug first" → "Tug first."
 const sentence = (s: string) => {
   const text = s.replace(/^\w+: /, "");
   return `${text[0]?.toUpperCase() ?? ""}${text.slice(1)}.`;

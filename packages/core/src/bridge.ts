@@ -1,14 +1,14 @@
 // The email bridge. An email address takes part in chains through a key the bridge
-// holds for it. It gets an email when the ball reaches it, and its reply becomes a link.
+// holds for it. It gets an email when the hook reaches it, and its reply becomes a link.
 import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   KIND,
-  KNOCK_MAX,
+  TUG_MAX,
   accept,
   contacts,
   fold,
   getPublicKey,
-  knock,
+  tug,
   link,
   marked,
   names,
@@ -59,34 +59,34 @@ export function createBridge(o: {
     return pk;
   }
 
-  /** After an event is stored: answer knocks for email people and email whoever now holds the ball. */
+  /** After an event is stored: answer tugs for email people and email whoever now holds the hook. */
   function onEvent(e: Event) {
     const who = names(o.events);
     const emailOf = (pk: string) => (who.get(pk)?.includes("@") ? who.get(pk) : undefined);
 
-    if (e.kind === KIND.KNOCK) {
-      // Email has no knocks: anyone may write to an address, so the bridge accepts at once.
+    if (e.kind === KIND.TUG) {
+      // Email has no tugs: anyone may write to an address, so the bridge accepts at once.
       const email = emailOf(values(e, "p")[0] ?? "");
       if (email) o.publish(accept(key(email), e));
       return;
     }
-    const id = e.kind === KIND.OPEN ? e.id : e.kind === KIND.LINK || e.kind === KIND.CLOSE ? marked(e, "root") : undefined;
+    const id = e.kind === KIND.OPEN ? e.id : e.kind === KIND.LINK || e.kind === KIND.LOCK ? marked(e, "root") : undefined;
     const c = id ? fold(o.events, id) : undefined;
     if (!c) return;
 
     const author = who.get(e.pubkey);
     for (const p of c.participants) {
       const email = emailOf(p);
-      if (!email || p === e.pubkey || !(c.closed || c.ball.includes(p))) continue;
+      if (!email || p === e.pubkey || !(c.locked || c.hook.includes(p))) continue;
       const unseen = c.links.slice(c.links.findLastIndex((l) => l.pubkey === p) + 1);
       send({
         from: author && !author.includes("@") ? `${author} <${author}@${o.domain}>` : system,
         to: email,
-        replyTo: c.closed ? undefined : `reply+${c.id.slice(0, 24)}.${mac(c.id, email)}@${o.domain}`,
+        replyTo: c.locked ? undefined : `reply+${c.id.slice(0, 24)}.${mac(c.id, email)}@${o.domain}`,
         subject: oneLine(`${c.links.length > 1 ? "Re: " : ""}${c.title || "(untitled)"}`),
         text: [
           ...unseen.map((l) => `${who.get(l.pubkey) ?? "Someone"}:\n${l.content}`),
-          c.closed ? "This chain is closed." : "It is your turn. Reply to this email to add your link.",
+          c.locked ? "This chain is locked." : "It is your turn. Reply to this email to add your link.",
         ].join("\n\n"),
       });
     }
@@ -113,7 +113,7 @@ export function createBridge(o: {
         from: system,
         to: from,
         subject: oneLine(`Re: ${c?.title || "(untitled)"}`),
-        text: "Your reply was not added. It is not your turn in this chain, or the chain is closed.",
+        text: "Your reply was not added. It is not your turn in this chain, or the chain is locked.",
       });
       return `bounced: ${refused}`;
     }
@@ -126,13 +126,13 @@ export function createBridge(o: {
     const me = person(from);
     const first = open(key(from), { title: oneLine(m.subject) || "(no subject)", to: [user], text });
     if (contacts(o.events, user).has(me)) return o.publish(first) ?? "opened";
-    if (o.events.some((k) => k.kind === KIND.KNOCK && k.pubkey === me && values(k, "p")[0] === user))
-      return "ignored: a knock is already waiting";
-    // A stranger's email is a knock. The full message is stored but stays invisible until accepted.
-    const refused = o.publish(knock(key(from), user, `${oneLine(m.subject)}: ${text}`.slice(0, KNOCK_MAX)));
+    if (o.events.some((k) => k.kind === KIND.TUG && k.pubkey === me && values(k, "p")[0] === user))
+      return "ignored: a tug is already waiting";
+    // A stranger's email is a tug. The full message is stored but stays invisible until accepted.
+    const refused = o.publish(tug(key(from), user, `${oneLine(m.subject)}: ${text}`.slice(0, TUG_MAX)));
     if (refused) return `rejected: ${refused}`;
     o.publish(first, true);
-    return "knocked";
+    return "tugged";
   }
 
   return { person, pubkey, onEvent, receive };

@@ -3,7 +3,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { unpackEventFromToken, validateEvent as validateToken } from "nostr-tools/nip98";
 import { EMAIL, createBridge, type Mail } from "./bridge.ts";
-import { DOMAIN, KIND, KNOCK_MAX, chains, contacts, fold, marked, names, valid, values, type Event } from "./chain.ts";
+import { DOMAIN, KIND, TUG_MAX, chains, contacts, fold, marked, names, valid, values, type Event } from "./chain.ts";
 
 export type { Mail };
 
@@ -43,28 +43,28 @@ export function createServer(o: {
           ? undefined
           : "invalid: use up to 32 lowercase letters, digits, dots or dashes";
       }
-      case KIND.KNOCK: {
+      case KIND.TUG: {
         const to = values(e, "p")[0];
-        if (!to || to === me) return "invalid: a knock needs one recipient";
-        if (e.content.length > KNOCK_MAX) return `invalid: a knock is limited to ${KNOCK_MAX} characters`;
-        if (!names(all).has(me)) return "restricted: set a name before knocking";
+        if (!to || to === me) return "invalid: a tug needs one recipient";
+        if (e.content.length > TUG_MAX) return `invalid: a tug is limited to ${TUG_MAX} characters`;
+        if (!names(all).has(me)) return "restricted: set a name before tugging";
         if (contacts(all, me).has(to)) return "invalid: you are already in touch";
-        if (all.some((k) => k.kind === KIND.KNOCK && k.pubkey === me && values(k, "p")[0] === to))
-          return "restricted: you already knocked";
+        if (all.some((k) => k.kind === KIND.TUG && k.pubkey === me && values(k, "p")[0] === to))
+          return "restricted: you already tugged";
         return;
       }
       case KIND.ACCEPT: {
-        const k = all.find((x) => x.kind === KIND.KNOCK && x.id === values(e, "e")[0]);
-        return k && values(k, "p")[0] === me ? undefined : "invalid: no knock to accept";
+        const k = all.find((x) => x.kind === KIND.TUG && x.id === values(e, "e")[0]);
+        return k && values(k, "p")[0] === me ? undefined : "invalid: no tug to accept";
       }
       case KIND.OPEN: {
         const c = fold([...all, e], e.id);
-        if (!c) return "invalid: the ball must go to at least one participant";
+        if (!c) return "invalid: the hook must go to at least one participant";
         const known = contacts(all, me);
-        return c.participants.some((p) => p !== me && !known.has(p)) ? "restricted: knock first" : undefined;
+        return c.participants.some((p) => p !== me && !known.has(p)) ? "restricted: tug first" : undefined;
       }
       case KIND.LINK:
-      case KIND.CLOSE: {
+      case KIND.LOCK: {
         // A link is stored only if it extends the stored head, so a chain never forks here.
         // Checking the stored head first matters: fold() alone would let a second link with
         // a lower id replace one that is already stored.
@@ -89,15 +89,15 @@ export function createServer(o: {
     bridge.onEvent(e);
   }
 
-  /** What one person may read: their knocks, their chains, and the names of people in them. */
+  /** What one person may read: their tugs, their chains, and the names of people in them. */
   function visible(me: string): Event[] {
     const mine = new Set(chains(all, me).map((c) => c.id));
     const out = all.filter((e) =>
-      e.kind === KIND.KNOCK || e.kind === KIND.ACCEPT
+      e.kind === KIND.TUG || e.kind === KIND.ACCEPT
         ? e.pubkey === me || values(e, "p")[0] === me
         : e.kind === KIND.OPEN
           ? mine.has(e.id)
-          : (e.kind === KIND.LINK || e.kind === KIND.CLOSE) && mine.has(marked(e, "root") ?? ""),
+          : (e.kind === KIND.LINK || e.kind === KIND.LOCK) && mine.has(marked(e, "root") ?? ""),
     );
     const people = new Set([me, ...out.flatMap((e) => [e.pubkey, ...values(e, "p")])]);
     return [...all.filter((e) => e.kind === KIND.PROFILE && people.has(e.pubkey)), ...out];

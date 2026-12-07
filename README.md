@@ -6,9 +6,9 @@ Home: `chain.cat`. People are addressed as `name@chain.cat`.
 
 ## The three ideas
 
-- **Knocks.** A stranger cannot write to you. They can send one short request, a knock, and a chain with them exists only after you accept it.
-- **The ball.** Every open chain says whose turn it is. Only someone holding the ball can add the next link, and they say who gets it next.
-- **Closing.** A chain ends. Once closed it takes no more links, and a follow-up is a new chain that points back at it.
+- **Tugs.** A stranger cannot write to you. They can send one short request, a tug, and a chain with them exists only after you accept it.
+- **The hook.** Every open chain says whose turn it is. Only someone holding the hook can add the next link, and they say who gets it next.
+- **Locking.** A chain ends. Once locked it takes no more links, and a follow-up is a new chain that points back at it.
 
 ## What is here
 
@@ -35,30 +35,30 @@ Everything is a [Nostr](https://github.com/nostr-protocol/nips) event, signed by
 | Kind | Name | Author | Tags | Content |
 |---|---|---|---|---|
 | 0 | profile | anyone | none | `{"name": "ada"}`, claimed once |
-| 3400 | knock | stranger | `p` recipient | the request, 280 characters at most |
-| 3401 | accept | recipient | `e` the knock, `p` its author | empty |
-| 3410 | open | anyone | `title`, `p` per invitee, `ball` per holder, optional `follows` | first message |
-| 3411 | link | a ball holder | `e` root, `e` previous link, `ball` per next holder | the reply |
-| 3412 | close | a ball holder | `e` root, `e` previous link | optional closing note |
+| 3400 | tug | stranger | `p` recipient | the request, 280 characters at most |
+| 3401 | accept | recipient | `e` the tug, `p` its author | empty |
+| 3410 | open | anyone | `title`, `p` per invitee, `hook` per holder, optional `follows` | first message |
+| 3411 | link | a hook holder | `e` root, `e` previous link, `hook` per next holder | the reply |
+| 3412 | lock | a hook holder | `e` root, `e` previous link | optional final note |
 
 Rules a reader applies when rebuilding a chain (`fold` in `packages/core/src/chain.ts`):
 
 - Events with a bad id or signature are ignored.
 - Order comes from each link pointing at the previous one, never from timestamps or arrival order.
-- A link counts only if its author holds the ball and it points at the current head.
-- The ball can only go to participants, and to at least one of them.
+- A link counts only if its author holds the hook and it points at the current head.
+- The hook can only go to participants, and to at least one of them.
 - If two valid links point at the same head, the lowest id wins and the other is kept as a fork.
-- Nothing counts after a close.
-- A chain opened by someone you have not exchanged a knock and accept with does not exist for you.
+- Nothing counts after a lock.
+- A chain opened by someone you have not exchanged a tug and accept with does not exist for you.
 
 ## The home server
 
 `packages/core/src/server.ts` stores events and is the authority the protocol alone cannot be:
 
 - It stores a link only if it extends the stored head, so a chain never forks there.
-- It refuses a chain opened to anyone who has not accepted the author's knock, and a second knock to the same person.
+- It refuses a chain opened to anyone who has not accepted the author's tug, and a second tug to the same person.
 - Names are unique and claimed once.
-- A person can read only their own knocks, the chains they are in, and the names of the people in those chains. Requests are signed (NIP-98).
+- A person can read only their own tugs, the chains they are in, and the names of the people in those chains. Requests are signed (NIP-98).
 
 | Route | What it does |
 |---|---|
@@ -72,10 +72,10 @@ Rules a reader applies when rebuilding a chain (`fold` in `packages/core/src/cha
 
 `packages/core/src/bridge.ts` lets a plain email address take part in a chain.
 
-- **Out.** An email person gets an email when the ball reaches them, containing every link since their last one, and another when the chain closes.
-- **In, as a reply.** Each of those emails has its own reply address. Replying adds a link and passes the ball to everyone else. The address is tied to the chain and the recipient, so nobody else can use it.
-- **In, as a new email.** Mail to `name@chain.cat` from a stranger becomes a knock, and the full message appears as a chain once it is accepted. Mail from someone already accepted opens a chain directly.
-- Chain people need no knock to write to an email address.
+- **Out.** An email person gets an email when the hook reaches them, containing every link since their last one, and another when the chain is locked.
+- **In, as a reply.** Each of those emails has its own reply address. Replying adds a link and passes the hook to everyone else. The address is tied to the chain and the recipient, so nobody else can use it.
+- **In, as a new email.** Mail to `name@chain.cat` from a stranger becomes a tug, and the full message appears as a chain once it is accepted. Mail from someone already accepted opens a chain directly.
+- Chain people need no tug to write to an email address.
 
 The bridge holds a key for each email address, derived from `CHAIN_SECRET`.
 

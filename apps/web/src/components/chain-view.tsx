@@ -1,6 +1,6 @@
 "use client";
 
-import { type Chain, KIND, close, link } from "@chain/core";
+import { type Chain, KIND, link, lock } from "@chain/core";
 import { CircleDotIcon, ClockIcon, LockIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -24,7 +24,7 @@ const when = new Intl.DateTimeFormat(undefined, {
 });
 
 export function ChainView({ chain, me, label, onDone }: Props) {
-  const myTurn = chain.ball.includes(me.pk);
+  const myTurn = chain.hook.includes(me.pk);
   return (
     <article className="flex flex-col gap-6">
       <header className="flex flex-col gap-2">
@@ -37,10 +37,10 @@ export function ChainView({ chain, me, label, onDone }: Props) {
         >
           {chain.participants.map(label).join(", ")}
         </p>
-        {chain.closed ? (
+        {chain.locked ? (
           <Badge variant="outline" className="self-start">
             <LockIcon aria-hidden="true" />
-            Closed
+            Locked
           </Badge>
         ) : myTurn ? (
           <Badge className="self-start">
@@ -51,7 +51,7 @@ export function ChainView({ chain, me, label, onDone }: Props) {
           <Badge variant="secondary" className="max-w-full self-start">
             <ClockIcon aria-hidden="true" />
             <span className="truncate">
-              Waiting on {chain.ball.map(label).join(", ")}
+              Waiting on {chain.hook.map(label).join(", ")}
             </span>
           </Badge>
         )}
@@ -71,7 +71,7 @@ export function ChainView({ chain, me, label, onDone }: Props) {
               <span translate="no" className="font-mono text-foreground">
                 {label(l.pubkey)}
               </span>
-              {l.kind === KIND.CLOSE && <span>closed the chain</span>}
+              {l.kind === KIND.LOCK && <span>locked the chain</span>}
               <time dateTime={new Date(l.created_at * 1000).toISOString()}>
                 {when.format(l.created_at * 1000)}
               </time>
@@ -83,12 +83,12 @@ export function ChainView({ chain, me, label, onDone }: Props) {
         ))}
       </ol>
 
-      {chain.closed ? (
+      {chain.locked ? (
         <p className="text-muted-foreground">
-          This chain is closed. Nothing more can be added to it.
+          This chain is locked. Nothing more can be added to it.
         </p>
       ) : myTurn ? (
-        // Remount on every new link so the draft and the ball choice start fresh.
+        // Remount on every new link so the draft and the hook choice start fresh.
         <Composer
           key={chain.head}
           chain={chain}
@@ -98,7 +98,7 @@ export function ChainView({ chain, me, label, onDone }: Props) {
         />
       ) : (
         <p className="text-muted-foreground">
-          You can add a link when the ball comes back to you.
+          You can add a link when the hook comes back to you.
         </p>
       )}
     </article>
@@ -107,22 +107,22 @@ export function ChainView({ chain, me, label, onDone }: Props) {
 
 function Composer({ chain, me, label, onDone }: Props) {
   const form = useRef<HTMLFormElement>(null);
-  const [busy, setBusy] = useState<"link" | "close">();
+  const [busy, setBusy] = useState<"link" | "lock">();
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string>();
 
-  async function submit(action: "link" | "close") {
+  async function submit(action: "link" | "lock") {
     if (!form.current || busy) return;
     const data = new FormData(form.current);
     const text = String(data.get("text") ?? "").trim();
-    const ball = data.getAll("ball").map(String);
+    const hook = data.getAll("hook").map(String);
     const problem =
-      action === "close"
+      action === "lock"
         ? undefined
         : !text
           ? "Write something first."
-          : !ball.length
-            ? "Pass the ball to at least one person."
+          : !hook.length
+            ? "Pass the hook to at least one person."
             : undefined;
     if (problem) {
       setError(problem);
@@ -134,8 +134,8 @@ function Composer({ chain, me, label, onDone }: Props) {
     try {
       await publish(
         action === "link"
-          ? link(me.sk, chain, text, ball)
-          : close(me.sk, chain, text),
+          ? link(me.sk, chain, text, hook)
+          : lock(me.sk, chain, text),
       );
       await onDone();
     } catch (e) {
@@ -173,11 +173,11 @@ function Composer({ chain, me, label, onDone }: Props) {
 
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-xs font-medium text-muted-foreground">
-          Pass the ball to
+          Pass the hook to
         </legend>
         {chain.participants.map((p) => (
           <Label key={p} className="font-normal">
-            <Checkbox name="ball" value={p} defaultChecked={p !== me.pk} />
+            <Checkbox name="hook" value={p} defaultChecked={p !== me.pk} />
             <span translate="no" className="truncate font-mono text-xs">
               {label(p)}
             </span>
@@ -200,17 +200,17 @@ function Composer({ chain, me, label, onDone }: Props) {
       {confirming ? (
         <div className="flex flex-wrap items-center gap-2">
           <p className="basis-full text-pretty">
-            Close this chain for everyone? Nothing can be added afterwards.
-            Anything you wrote above becomes the closing note.
+            Lock this chain for everyone? Nothing can be added afterwards.
+            Anything you wrote above becomes the final note.
           </p>
           <Button
             type="button"
             variant="destructive"
             disabled={Boolean(busy)}
-            onClick={() => submit("close")}
+            onClick={() => submit("lock")}
           >
-            {busy === "close" && <Spinner />}
-            Close chain
+            {busy === "lock" && <Spinner />}
+            Lock chain
           </Button>
           <Button
             type="button"
@@ -233,7 +233,7 @@ function Composer({ chain, me, label, onDone }: Props) {
             disabled={Boolean(busy)}
             onClick={() => setConfirming(true)}
           >
-            Close chain…
+            Lock chain…
           </Button>
           <span className="ml-auto hidden text-xs text-muted-foreground sm:inline">
             <kbd className="font-mono">⌘/Ctrl&nbsp;Enter</kbd> to send

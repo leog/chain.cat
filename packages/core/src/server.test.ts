@@ -3,12 +3,12 @@ import test from "node:test";
 import {
   accept,
   chains,
-  close,
+  lock,
   fold,
   generateSecretKey,
   getPublicKey,
-  knock,
-  knocks,
+  tug,
+  tugs,
   link,
   open,
   profile,
@@ -39,7 +39,7 @@ function setup() {
   return { server, outbox, person, post, get, mine };
 }
 
-test("the server enforces names, knocks, turns and privacy", async () => {
+test("the server enforces names, tugs, turns and privacy", async () => {
   const { person, post, get, mine } = setup();
   const [ana, leo, eve] = [person("ana"), person("leo"), person("eve")];
 
@@ -48,10 +48,10 @@ test("the server enforces names, knocks, turns and privacy", async () => {
   assert.equal((await get("/.well-known/nostr.json?name=leo")).names.leo, leo.pk);
 
   const hello = open(ana.sk, { title: "Pricing", to: [leo.pk], text: "Raise Pro to $29?" });
-  assert.equal(await post(hello), 403); // strangers knock first
-  const k = knock(ana.sk, leo.pk, "Ana from Acme");
+  assert.equal(await post(hello), 403); // strangers tug first
+  const k = tug(ana.sk, leo.pk, "Ana from Acme");
   assert.equal(await post(k), 200);
-  assert.equal(await post(knock(ana.sk, leo.pk, "Hello??")), 403); // one knock
+  assert.equal(await post(tug(ana.sk, leo.pk, "Hello??")), 403); // one tug
   assert.equal(await post(accept(leo.sk, k)), 200);
   assert.equal(await post(hello), 200);
 
@@ -73,7 +73,7 @@ test("an email person gets mail on their turn and replies by email", async () =>
   const state = async () => chains(await mine(leo), leo.pk)[0]!;
 
   const { pubkey: ana } = await get("/api/resolve?address=Ana@Example.com", leo.sk);
-  assert.equal(await post(knock(leo.sk, ana, "")), 200); // the bridge accepts for email people
+  assert.equal(await post(tug(leo.sk, ana, "")), 200); // the bridge accepts for email people
   assert.equal(await post(open(leo.sk, { title: "Pricing", to: [ana], text: "Raise Pro to $29?" })), 200);
 
   const mail = outbox[0]!;
@@ -85,26 +85,26 @@ test("an email person gets mail on their turn and replies by email", async () =>
   assert.match(reply("mallory@evil.test", "Yes"), /^rejected/); // the address is tied to Ana
   assert.equal(reply("Ana <ana@example.com>", "Yes, do it\n\nOn Mon, leo wrote:\n> Raise Pro to $29?"), "linked");
   assert.equal((await state()).links[1]!.content, "Yes, do it");
-  assert.deepEqual((await state()).ball, [leo.pk]);
+  assert.deepEqual((await state()).hook, [leo.pk]);
 
   assert.match(reply("ana@example.com", "And another thing"), /^bounced/); // not her turn
   assert.match(outbox.at(-1)!.text, /not added/);
 
-  assert.equal(await post(close(leo.sk, await state(), "Shipping March 1")), 200);
-  assert.match(outbox.at(-1)!.text, /Shipping March 1[\s\S]*closed/);
+  assert.equal(await post(lock(leo.sk, await state(), "Shipping March 1")), 200);
+  assert.match(outbox.at(-1)!.text, /Shipping March 1[\s\S]*locked/);
   assert.equal(outbox.at(-1)!.replyTo, undefined);
 });
 
-test("a stranger's email is a knock, and the message appears once accepted", async () => {
+test("a stranger's email is a tug, and the message appears once accepted", async () => {
   const { server, person, post, mine } = setup();
   const leo = person("leo");
   const mail = { from: "bob@example.com", to: "leo@chain.cat", subject: "Your talk", text: "Loved it. Coffee?" };
 
   assert.match(server.receive(mail), /^rejected/); // unverified senders are dropped
-  assert.equal(server.receive({ ...mail, verified: true }), "knocked");
+  assert.equal(server.receive({ ...mail, verified: true }), "tugged");
   assert.match(server.receive({ ...mail, verified: true }), /^ignored/);
 
-  const [k] = knocks(await mine(leo), leo.pk);
+  const [k] = tugs(await mine(leo), leo.pk);
   assert.equal(k!.content, "Your talk: Loved it. Coffee?");
   assert.equal(chains(await mine(leo), leo.pk).length, 0);
 

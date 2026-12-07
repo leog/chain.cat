@@ -1,15 +1,15 @@
 "use client";
 
 import {
+  contacts,
   DOMAIN,
   type Event,
-  KNOCK_MAX,
-  contacts,
   generateSecretKey,
   getPublicKey,
-  knock,
   open,
   profile,
+  TUG_MAX,
+  tug,
 } from "@chain/core";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -183,9 +183,9 @@ export function NewChain({
       if (!known.has(pk)) {
         if (!outside(a))
           return {
-            to: `${a} has not accepted a knock from you yet. Knock first.`,
+            to: `${a} has not accepted a tug from you yet. Tug first.`,
           };
-        await publish(knock(me.sk, pk, "")); // email needs no knock: the bridge accepts at once
+        await publish(tug(me.sk, pk, "")); // email needs no tug: the bridge accepts at once
       }
       people.push(pk);
     }
@@ -210,7 +210,7 @@ export function NewChain({
           placeholder={`ada@${DOMAIN}, grace@example.com…`}
         />
         <p className="text-pretty text-xs text-muted-foreground">
-          People on <span translate="no">Chain</span> must have accepted a knock
+          People on <span translate="no">Chain</span> must have accepted a tug
           from you. Any other email address works straight away: they get an
           email when it is their turn.
         </p>
@@ -241,7 +241,7 @@ export function NewChain({
   );
 }
 
-export function NewKnock({ me }: { me: Me }) {
+export function NewTug({ me }: { me: Me }) {
   const href = useHref();
   const [sent, setSent] = useState<string>();
   const [length, setLength] = useState(0);
@@ -249,19 +249,19 @@ export function NewKnock({ me }: { me: Me }) {
     if (!to) return { to: "Enter an address." };
     if (outside(to))
       return {
-        to: "Email addresses need no knock. Start a chain with them directly.",
+        to: "Email addresses need no tug. Start a chain with them directly.",
       };
     if (!text) return { text: "Say who you are and what you want." };
     const pk = await resolve(me, to).catch(() => undefined);
     if (!pk) return { to: `Nobody is at ${to}.` };
-    await publish(knock(me.sk, pk, text));
+    await publish(tug(me.sk, pk, text));
     setSent(to);
   });
 
   if (sent)
     return (
       <div className="flex flex-col gap-4">
-        <h1 className="text-xl font-semibold tracking-tight">Knock sent</h1>
+        <h1 className="text-xl font-semibold tracking-tight">Tug sent</h1>
         <p className="text-pretty text-muted-foreground">
           You can start chains with <span translate="no">{sent}</span> once they
           accept. They only get this one message from you until then.
@@ -278,9 +278,9 @@ export function NewKnock({ me }: { me: Me }) {
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-5">
       <div className="flex flex-col gap-2">
-        <h1 className="text-xl font-semibold tracking-tight">Knock</h1>
+        <h1 className="text-xl font-semibold tracking-tight">Tug</h1>
         <p className="text-pretty text-muted-foreground">
-          A knock is the one short message you can send to someone who does not
+          A tug is the one short message you can send to someone who does not
           know you. If they accept, you can start chains with each other.
         </p>
       </div>
@@ -298,12 +298,12 @@ export function NewKnock({ me }: { me: Me }) {
         <Textarea
           {...field("text", errors)}
           rows={3}
-          maxLength={KNOCK_MAX}
+          maxLength={TUG_MAX}
           placeholder="Who you are and what you want…"
           onChange={(e) => setLength(e.target.value.length)}
         />
         <p className="self-end text-xs tabular-nums text-muted-foreground">
-          {length} / {KNOCK_MAX}
+          {length} / {TUG_MAX}
         </p>
       </Field>
       <p
@@ -313,7 +313,7 @@ export function NewKnock({ me }: { me: Me }) {
       >
         {errors.form}
       </p>
-      <Submit busy={busy}>Send knock</Submit>
+      <Submit busy={busy}>Send tug</Submit>
     </form>
   );
 }
