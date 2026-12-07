@@ -14,20 +14,13 @@ export function Logo({ className }: { className?: string }) {
   return (
     <svg
       viewBox="0 0 24 24"
-      fill="none"
-      strokeWidth="2.5"
       aria-hidden="true"
       className={cn("size-5", className)}
     >
-      <rect x="2" y="7" width="12" height="10" rx="3" stroke="currentColor" />
-      <rect
-        x="10"
-        y="7"
-        width="12"
-        height="10"
-        rx="3"
-        stroke="currentColor"
-        opacity="0.45"
+      <path
+        fill="currentColor"
+        fillRule="evenodd"
+        d="M2 2h13v13H2z M9 9h13v13H9z"
       />
     </svg>
   );

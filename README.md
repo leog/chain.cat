@@ -94,6 +94,7 @@ The bridge holds a key for each email address, derived from `CHAIN_SECRET`.
 - **Encryption.** Events are plain text and the server can read them.
 - **Key safety.** The browser keeps the secret key in local storage, with no recovery and no way to move it to another device.
 - **Live updates.** The app asks the server for news every three seconds.
+- **Server-rendered landing page.** The signed-out page is drawn in the browser, because the key lives there.
 - Adding people to an open chain, typed links (ask, decision), branches, follow-up chains in the interface, agents.
 
 ## License

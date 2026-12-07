@@ -21,6 +21,7 @@ import {
 } from "react";
 import { ChainView } from "@/components/chain-view";
 import { NewChain, NewTug, Welcome } from "@/components/forms";
+import { Landing } from "@/components/landing";
 import { Logo, useHref } from "@/components/shared";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -28,13 +29,19 @@ import { fetchEvents, loadKey, type Me, publish } from "@/lib/client";
 import { cn } from "@/lib/utils";
 
 export function ChainApp() {
-  const as = useSearchParams().get("as");
+  const params = useSearchParams();
+  const as = params.get("as");
   const [me, setMe] = useState<Me | null>(); // undefined until this browser's key is read
   useEffect(() => setMe(loadKey(as)), [as]);
 
   if (me === undefined)
     return <p className="p-4 text-muted-foreground">Loading…</p>;
-  if (me === null) return <Welcome as={as} onDone={setMe} />;
+  if (me === null)
+    return params.has("join") ? (
+      <Welcome as={as} onDone={setMe} />
+    ) : (
+      <Landing />
+    );
   return <Mailbox me={me} />;
 }
 
