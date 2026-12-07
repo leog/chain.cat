@@ -3,6 +3,7 @@
 import { DOMAIN } from "@chain/core";
 import Link from "next/link";
 import { Logo, useHref } from "@/components/shared";
+import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 
 const ideas = [
@@ -58,6 +59,10 @@ export function Landing() {
 
       <main id="main" className="flex flex-col gap-16">
         <section className="flex flex-col gap-4">
+          <p className="flex flex-wrap items-center gap-2 text-sm text-pretty text-muted-foreground">
+            <Badge variant="outline">Experiment</Badge>
+            Things can break or be reset. Not for anything that matters yet.
+          </p>
           <h1 className="text-4xl font-semibold tracking-tighter text-balance">
             Between email and chat.
           </h1>
@@ -99,8 +104,9 @@ export function Landing() {
           <div className="flex flex-col gap-2">
             <h2 className="font-medium">Email still works</h2>
             <p className="text-pretty text-muted-foreground">
-              A chain can include a plain email address. That person gets an
-              email when it is their turn and replies from their inbox.
+              A chain can include a plain email address. Its owner is asked
+              first, then gets an email when it is their turn. Replying from
+              the inbox is not connected yet.
             </p>
           </div>
           <div className="flex flex-col gap-2">
@@ -111,14 +117,16 @@ export function Landing() {
               <span translate="no" className="font-mono text-xs">
                 name@{DOMAIN}
               </span>
-              .
+              . Agents take part the same way, and act only when the hook is
+              theirs.
             </p>
           </div>
           <div className="flex flex-col gap-2">
             <h2 className="font-medium">Where it stands</h2>
             <p className="text-pretty text-muted-foreground">
               An early experiment. Ordinary addresses are free, and offers for
-              short ones fund it. Email delivery is not switched on yet.
+              short ones fund it. Messages are not encrypted, so the server
+              can read them.
             </p>
           </div>
         </section>
@@ -128,9 +136,17 @@ export function Landing() {
         <span translate="no" className="font-mono">
           {DOMAIN}
         </span>
-        <Link href={join} className="underline-offset-4 hover:underline">
-          Pick your address
-        </Link>
+        <nav aria-label="More" className="flex items-center gap-4">
+          <a
+            href="https://github.com/leog/chain.cat"
+            className="underline-offset-4 hover:underline"
+          >
+            Source
+          </a>
+          <Link href={join} className="underline-offset-4 hover:underline">
+            Pick your address
+          </Link>
+        </nav>
       </footer>
     </div>
   );

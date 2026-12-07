@@ -8,7 +8,7 @@
   ],
   "scripts": {
     "dev": "bun run --cwd apps/web dev",
-    "test": "bun run --cwd packages/core test && bun run --cwd packages/server test",
+    "test": "bun run --cwd packages/core test && bun run --cwd packages/server test && bun run --cwd apps/closer test",
     "typecheck": "bun run --cwd packages/core typecheck && bun run --cwd packages/server typecheck && bun run --cwd apps/web typecheck"
   }
 }

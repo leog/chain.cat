@@ -13,6 +13,7 @@
     "dev": "eve dev",
     "start": "eve start",
     "join": "bun scripts/join.ts",
+    "test": "node --test",
     "typecheck": "tsc"
   },
   "dependencies": {

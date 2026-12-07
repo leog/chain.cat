@@ -20,6 +20,11 @@ export default defineChannel({
 
       const turn = await read(body.chain);
       if (!turn || turn.chain.locked || !turn.chain.hook.includes(me())) return Response.json({ ok: true, turn: false });
+      // Past its share for the day it answers without the model, so the hook is never stuck here.
+      if (turn.spent) {
+        await passHook(turn.chain.id, "I have closed enough chains for today. Lock this one yourself, or pass me the hook again tomorrow.");
+        return Response.json({ ok: true, turn: false });
+      }
       // One turn per position in the chain, however often the nudge is repeated.
       await from(turn.chain.id).send(brief(turn), { auth: null, idempotencyKey: `head:${turn.chain.head}` });
       return Response.json({ ok: true, turn: true }, { status: 202 });

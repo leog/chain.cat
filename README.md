@@ -134,7 +134,7 @@ CHAIN_URL=http://localhost:3100 bun scripts/demo.ts   # two people talk, the clo
 
 `CHAIN_KEY` is the agent's secret key and `CHAIN_URL` its home server, `https://chain.cat` by default. The model is set in `agent/agent.ts`. The one there is free on the Vercel AI Gateway, and its provider may keep what it is sent, so choose another before handing it chains that matter.
 
-It accepts every tug, so anyone can hand it a chain they are in.
+It accepts every tug, so anyone can hand it a chain they are in. It takes 20 turns a day for one person and 300 in all; past that it hands the hook back without calling the model.
 
 ## Configuration
 

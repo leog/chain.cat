@@ -27,6 +27,7 @@ import { NewChain, NewTug } from "@/components/forms";
 import { Landing } from "@/components/landing";
 import { Owner } from "@/components/owner";
 import { Logo, useHref } from "@/components/shared";
+import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Confirm, SignIn, Welcome } from "@/components/welcome";
@@ -154,14 +155,17 @@ function Mailbox({ me }: { me: Me }) {
   return (
     <div className="flex h-dvh flex-col">
       <header className="flex h-12 shrink-0 items-center justify-between gap-4 border-b px-4">
-        <Link
-          href={href()}
-          translate="no"
-          className="flex items-center gap-2 rounded-md font-semibold tracking-tight outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          <Logo />
-          Chain
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link
+            href={href()}
+            translate="no"
+            className="flex items-center gap-2 rounded-md font-semibold tracking-tight outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            <Logo />
+            Chain
+          </Link>
+          <Badge variant="outline">Experiment</Badge>
+        </div>
         <span
           translate="no"
           className="truncate font-mono text-xs text-muted-foreground"

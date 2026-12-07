@@ -5,9 +5,14 @@ import "./globals.css";
 const sans = Geist({ subsets: ["latin"], variable: "--font-sans" });
 const mono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono" });
 
+const description = "A way to talk that sits between email and chat.";
+// The picture for link previews is opengraph-image.tsx, next to this file.
 export const metadata: Metadata = {
+  metadataBase: new URL("https://chain.cat"),
   title: "Chain",
-  description: "A way to talk that sits between email and chat.",
+  description,
+  openGraph: { title: "Chain", description, url: "/", siteName: "Chain", type: "website" },
+  twitter: { card: "summary_large_image" },
 };
 
 export const viewport: Viewport = {

@@ -11,6 +11,7 @@ import {
   keyFromHex,
   link,
   lock,
+  marked,
   names,
   token,
   values,
@@ -39,14 +40,27 @@ async function call(method: "GET" | "POST", path: string, body?: unknown) {
 const events = async () => (await call("GET", "/api/events")).events ?? [];
 const publish = (e: Event) => call("POST", "/api/events", e);
 
-export type Turn = { chain: Chain; who(pk: string): string };
+/** `spent` is set when the agent has done its share for today and should not call the model. */
+export type Turn = { chain: Chain; who(pk: string): string; spent: boolean };
+
+// How many turns the agent takes in a day: for one person, and for everyone together.
+const EACH = 20;
+const ALL = 300;
+// ponytail: counted from the agent's own links on the home server, so nothing is stored here
+// and a turn that failed costs nothing. Keep a counter if reading every event gets slow.
+export function spent(all: Event[], chain: Chain, me: string, now = Date.now() / 1000) {
+  const taken = all.filter((e) => (e.kind === KIND.LINK || e.kind === KIND.LOCK) && e.pubkey === me && e.created_at > now - 86_400);
+  const author = (id?: string) => all.find((e) => e.id === id)?.pubkey;
+  const asking = chain.links.at(-1)?.pubkey;
+  return taken.length >= ALL || taken.filter((e) => author(marked(e, "reply")) === asking).length >= EACH;
+}
 
 /** A chain as the home server shows it to the agent. Undefined if the agent is not in it. */
 export async function read(id: string): Promise<Turn | undefined> {
   const all = await events();
   const chain = fold(all, id);
   const known = names(all);
-  return chain && { chain, who: (pk) => address(known.get(pk) ?? pk.slice(0, 8)) };
+  return chain && { chain, who: (pk) => address(known.get(pk) ?? pk.slice(0, 8)), spent: spent(all, chain, me()) };
 }
 
 /** The chain as the model reads it: the links since the agent last spoke, or all of them. */
