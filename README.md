@@ -85,12 +85,13 @@ The bridge holds a key for each email address, derived from `CHAIN_SECRET`.
 |---|---|
 | `CHAIN_SECRET` | Derives email people's keys and reply addresses. Required in production. In development one is generated in `.data/`. |
 | `CHAIN_INBOUND_TOKEN` | Bearer token for `POST /api/inbound`. Incoming email is off without it. |
-| `CHAIN_DATA` | Folder for the event log. Defaults to `.data`. |
+| `DATABASE_URL` | Postgres connection string. When set, events are stored there (one `events` table, created on first use) and `CHAIN_SECRET` is required. |
+| `CHAIN_DATA` | Folder for the event log when there is no `DATABASE_URL`. Defaults to `.data`. |
 
 ## Not built yet
 
 - **A mail provider.** Outgoing email is printed to the server log, and nothing calls the inbound route. That needs the `chain.cat` domain and its DNS.
-- **Deployable storage.** Events live in one local file. Hosting on Vercel needs Postgres.
+- **Storage that scales.** With Postgres, every request loads and re-checks every event, and two links racing for the same head can both be stored (readers still agree on the winner). Fine for testing.
 - **Encryption.** Events are plain text and the server can read them.
 - **Key safety.** The browser keeps the secret key in local storage, with no recovery and no way to move it to another device.
 - **Live updates.** The app asks the server for news every three seconds.

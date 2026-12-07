@@ -6,17 +6,56 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
+import type { Event } from "@chain/core";
 import { createServer } from "@chain/core/server";
+import { neon } from "@neondatabase/serverless";
 
 type Server = ReturnType<typeof createServer>;
-const cache = globalThis as { chainServer?: Server };
+const cache = globalThis as {
+  chainServer?: Server;
+  chainTable?: Promise<unknown>;
+};
 
-/** The one home server for this process. Kept on globalThis so dev reloads reuse it. */
-export const server = () => (cache.chainServer ??= start());
+const options = (secret: string) => ({
+  secret,
+  inboundToken: process.env.CHAIN_INBOUND_TOKEN,
+  // No mail provider yet: outgoing email is printed to the server log.
+  send: (mail: unknown) => console.log("[chain] email out\n", mail),
+});
 
-function start(): Server {
-  // ponytail: one JSONL file and one process. Vercel has no disk, so before deploying move
-  // this to Postgres with a unique index on (chain, previous link).
+/** Answers one API request: from Postgres when DATABASE_URL is set, else from a local file. */
+export async function serve(req: Request): Promise<Response> {
+  const url = process.env.DATABASE_URL;
+  if (!url) {
+    cache.chainServer ??= fromFile();
+    return cache.chainServer.handle(req);
+  }
+
+  const secret = process.env.CHAIN_SECRET;
+  if (!secret) throw new Error("CHAIN_SECRET is required with DATABASE_URL");
+  const sql = neon(url);
+  cache.chainTable ??= sql`create table if not exists events (seq bigserial primary key, id text unique not null, event jsonb not null)`;
+  await cache.chainTable;
+
+  // ponytail: every request loads and re-verifies every event, and two links racing for the
+  // same head can both be stored (readers still agree: lowest id wins). Fine for testing;
+  // when it hurts, index events by chain and add a unique index on (chain, previous link).
+  const rows = await sql`select event from events order by seq`;
+  const writes: Promise<unknown>[] = [];
+  const res = await createServer({
+    ...options(secret),
+    events: rows.map((r) => r.event as Event),
+    persist: (e) =>
+      writes.push(
+        sql`insert into events (id, event) values (${e.id}, ${JSON.stringify(e)}) on conflict (id) do nothing`,
+      ),
+  }).handle(req);
+  await Promise.all(writes); // a failed write fails the request instead of answering "stored"
+  return res;
+}
+
+function fromFile(): Server {
+  // Development only: one JSONL file and one process.
   const dir = process.env.CHAIN_DATA ?? ".data";
   mkdirSync(dir, { recursive: true });
   const log = `${dir}/events.jsonl`;
@@ -28,12 +67,9 @@ function start(): Server {
     : [];
 
   return createServer({
+    ...options(process.env.CHAIN_SECRET ?? devSecret(dir)),
     events,
     persist: (e) => appendFileSync(log, `${JSON.stringify(e)}\n`),
-    secret: process.env.CHAIN_SECRET ?? devSecret(dir),
-    inboundToken: process.env.CHAIN_INBOUND_TOKEN,
-    // No mail provider yet: outgoing email is printed to the server log.
-    send: (mail) => console.log("[chain] email out\n", mail),
   });
 }
 

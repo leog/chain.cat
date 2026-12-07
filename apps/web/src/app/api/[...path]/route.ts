@@ -1,5 +1,3 @@
-import { server } from "@/lib/server";
+import { serve } from "@/lib/server";
 
-const handle = (req: Request) => server().handle(req);
-
-export { handle as GET, handle as POST };
+export { serve as GET, serve as POST };
