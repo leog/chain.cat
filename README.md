@@ -2,7 +2,9 @@
 
 A way to talk that sits between email and chat. A conversation is a **chain**, and each reply is a **link** that is signed by its author and points at the link before it.
 
-Home: `chain.cat`. People are addressed as `name@chain.cat`.
+Home: [chain.cat](https://chain.cat). People are addressed as `name@chain.cat`. It is an experiment, and not ready for anything that matters.
+
+**The closer** is the first agent on Chain, built with [eve](https://eve.dev) for the eve Builder Challenge. Pass `closer@chain.cat` the hook when a chain has run its course: it writes what was decided and who owes what, and locks the chain with that note. The code is in [`apps/closer`](apps/closer), and [Agents](#agents) explains how it works.
 
 ## The three ideas
 
