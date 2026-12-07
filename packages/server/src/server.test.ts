@@ -22,14 +22,21 @@ import {
   type Event,
 } from "@chain/core";
 import { finalizeEvent } from "nostr-tools/pure";
-import { createServer, type Mail } from "./server.ts";
+import { createServer, type AccountMail, type Mail } from "./server.ts";
 
 const ORIGIN = "http://chain.test";
 
-function setup(owner?: string) {
+function setup(owner?: string, mail = false) {
   const outbox: Mail[] = [];
+  const account: AccountMail[] = [];
   const events: Event[] = [];
-  const server = createServer({ events, secret: "test secret", send: (m) => void outbox.push(m), owner });
+  const server = createServer({
+    events,
+    secret: "test secret",
+    send: (m) => void outbox.push(m),
+    mail: mail ? (m) => void account.push(m) : undefined,
+    owner,
+  });
   const person = (name: string) => {
     const sk = generateSecretKey();
     assert.equal(server.publish(profile(sk, name)), undefined);
@@ -44,7 +51,7 @@ function setup(owner?: string) {
     return { status: res.status, ...((await res.json()) as Record<string, any>) };
   };
   const mine = async (p: { sk: Uint8Array }): Promise<Event[]> => (await get("/api/events", p.sk)).events;
-  return { server, events, outbox, person, post, get, mine };
+  return { server, events, outbox, account, person, post, get, mine };
 }
 
 test("the server enforces names, tugs, turns and privacy", async () => {
@@ -155,7 +162,7 @@ test("short names are held back until the owner grants an offer", async () => {
   assert.equal((await get("/api/owner", ana)).status, 403);
   const desk = await get("/api/owner", leog.sk);
   assert.deepEqual(desk.offers.map((o: { email: string }) => o.email).sort(), ["ana@example.com", "eve@example.com"]);
-  assert.deepEqual(desk.people, [{ name: "leog", news: false }]);
+  assert.deepEqual(desk.people, [{ name: "leog", confirmed: false, news: false }]);
 
   assert.equal(await post(dismiss(ana, junk.id)), 403); // only the owner
   assert.equal(await post(dismiss(leog.sk, junk.id)), 200);
@@ -176,7 +183,7 @@ test("short names are held back until the owner grants an offer", async () => {
   assert.equal(await post(profile(eve, "ana")), 403);
   assert.equal(await post(profile(ana, "ana")), 200);
   assert.equal((await get("/.well-known/nostr.json?name=ana")).names.ana, pk);
-  assert.deepEqual((await get("/api/owner", leog.sk)).people[1], { name: "ana", email: "ana@example.com", news: true });
+  assert.deepEqual((await get("/api/owner", leog.sk)).people[1], { name: "ana", email: "ana@example.com", confirmed: false, news: true });
 });
 
 test("a key saved with a password comes back on another device", async () => {
@@ -191,4 +198,47 @@ test("a key saved with a password comes back on another device", async () => {
   const { backup: saved } = await get("/api/backup?name=grace@chain.cat");
   assert.deepEqual(restore(saved, "correct horse battery"), sk);
   assert.throws(() => restore(saved, "wrong password"));
+});
+
+test("with mail on, a confirmed email gates offers and guards the saved key", async () => {
+  const { server, person, post, get, account, mine } = setup("leog", true);
+  person("leog");
+  const sk = generateSecretKey();
+  const confirm = async (token: string) =>
+    (await server.handle(new Request(`${ORIGIN}/api/confirm`, { method: "POST", body: JSON.stringify({ token }) }))).status;
+
+  assert.equal(await post(contact(sk, "grace@example.com")), 200);
+  assert.equal(account.length, 1);
+  assert.equal(account[0]!.to, "grace@example.com");
+  assert.equal(await post(offer(sk, "ana", 50)), 403); // an unconfirmed email makes no offers
+  assert.equal(await post(profile(sk, "grace")), 200);
+  assert.equal(await post(backup(sk, "correct horse battery")), 200);
+  assert.equal((await get("/api/backup?name=grace")).status, 200); // not confirmed yet: as before
+
+  const token = /confirm=(\S+)/.exec(account[0]!.text)![1]!;
+  assert.equal(await confirm(`${token}0`), 400);
+  assert.equal(await confirm(token.replace(/^[0-9a-f]{64}/, getPublicKey(generateSecretKey()))), 400);
+  assert.equal(await confirm(token), 200);
+  assert.equal((await mine({ sk })).filter((e) => e.kind === 3432).length, 1);
+  assert.equal(await post(offer(sk, "ana", 50)), 200);
+  assert.equal(await post(contact(sk, "grace@example.com")), 200);
+  assert.equal(account.length, 1); // already confirmed: no second mail
+
+  const asked = await get("/api/backup?name=grace");
+  assert.equal(asked.status, 202);
+  assert.equal(asked.backup, undefined);
+  assert.equal(account[1]!.to, "grace@example.com");
+  await get("/api/backup?name=grace");
+  assert.equal(account[2]!.once, account[1]!.once); // asking again in the hour writes the same mail
+  assert.deepEqual(account[2], account[1]);
+
+  const link = new URL(/https:\S+/.exec(account[1]!.text)![0]);
+  assert.equal(link.origin, "https://chain.cat");
+  const t = link.searchParams.get("t")!;
+  assert.equal((await get(`/api/backup?name=grace&t=${t}0`)).status, 403);
+  const { backup: saved } = await get(`/api/backup?name=grace&t=${t}`);
+  assert.deepEqual(restore(saved, "correct horse battery"), sk);
+
+  assert.equal(await post(contact(sk, "other@example.com")), 200); // a new address starts unconfirmed
+  assert.equal((await get("/api/backup?name=grace")).status, 200);
 });

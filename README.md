@@ -42,7 +42,7 @@ Everything is a [Nostr](https://github.com/nostr-protocol/nips) event, signed by
 | 3411 | link | a hook holder | `e` root, `e` previous link, `hook` per next holder | the reply |
 | 3412 | lock | a hook holder | `e` root, `e` previous link | optional final note |
 
-Five more kinds are between a person and their home server and never part of a chain:
+Six more kinds are between a person and their home server and never part of a chain:
 
 | Kind | Name | Author | Tags | Content |
 |---|---|---|---|---|
@@ -51,6 +51,7 @@ Five more kinds are between a person and their home server and never part of a c
 | 3422 | dismiss | the server's owner | `e` the offer | empty |
 | 3430 | contact | anyone | optional `news` | an email address, never shown to others |
 | 3431 | backup | anyone | none | the key, encrypted with a password (NIP-49) |
+| 3432 | confirmed | the server itself | `p` whose email it is | the email address that person proved they read |
 
 Rules a reader applies when rebuilding a chain (`fold` in `packages/core/src/chain.ts`):
 
@@ -79,7 +80,8 @@ Rules a reader applies when rebuilding a chain (`fold` in `packages/core/src/cha
 | `GET /api/resolve?address=` | An address to a public key |
 | `GET /.well-known/nostr.json?name=` | Name lookup for other Nostr software (NIP-05) |
 | `GET /api/names?name=` | Whether a name is free, taken or held back and the public board of offers. Signed, it adds the caller's own offers and email |
-| `GET /api/backup?name=` | The password-encrypted key saved for an address, for signing in on another device |
+| `POST /api/confirm` | Confirms an email address, with the token from the link mailed to it |
+| `GET /api/backup?name=&t=` | The password-encrypted key saved for an address, for signing in on another device. Once its owner has a confirmed email, this mails them a link instead, and only the link's `t` releases the key |
 | `GET /api/owner` | For the owner only: standing offers with emails, and who left an email |
 | `POST /api/inbound` | Incoming email from the mail provider's webhook |
 
@@ -101,16 +103,17 @@ The bridge holds a key for each email address, derived from `CHAIN_SECRET`.
 | `CHAIN_SECRET` | Derives email people's keys and reply addresses. Required in production. In development one is generated in `.data/`. |
 | `CHAIN_OWNER` | The name whose holder runs the server, for example `leog`. That name is never held back, and its holder grants names and dismisses offers. Without it nothing is held back. |
 | `CHAIN_INBOUND_TOKEN` | Bearer token for `POST /api/inbound`. Incoming email is off without it. |
+| `RESEND_API_KEY` | Sends account mail through [Resend](https://resend.com): the link that confirms an email, and the link to sign in on another device. Without it no email is ever confirmed. Needs `chain.cat` verified there as a sending domain. |
 | `DATABASE_URL` | Postgres connection string. When set, events are stored there (one `events` table, created on first use) and `CHAIN_SECRET` is required. |
 | `CHAIN_DATA` | Folder for the event log when there is no `DATABASE_URL`. Defaults to `.data`. |
 
 ## Not built yet
 
-- **A mail provider.** Outgoing email is printed to the server log, and nothing calls the inbound route. That needs the `chain.cat` domain and its DNS.
+- **Mail for chains.** Account mail (confirming an email, sign-in links) goes out once `RESEND_API_KEY` is set. Chain notifications to outside email addresses are still only noted in the server log, and nothing calls the inbound route. Delivering them needs a cap per sender and a way to opt out first, or the site is an open relay.
 - **Storage that scales.** With Postgres, every request loads and re-checks every event, and two links racing for the same head can both be stored (readers still agree on the winner). Fine for testing.
 - **Encryption.** Events are plain text and the server can read them.
 - **Payments.** Offers for names move no money. The owner takes payment by hand, then grants the name.
-- **Password reset.** A saved key is encrypted with the person's password, so signing in on another device works but a forgotten password cannot be reset. The encrypted key can be fetched by anyone who knows the address, and only the password protects it.
+- **Password reset.** A saved key is encrypted with the person's password, so signing in on another device works but a forgotten password cannot be reset. For a person without a confirmed email, the encrypted key can be fetched by anyone who knows the address, and only the password protects it.
 - **Key safety.** The browser keeps the secret key in local storage in the clear.
 - **Live updates.** The app asks the server for news every three seconds.
 - **Server-rendered landing page.** The signed-out page is drawn in the browser, because the key lives there.

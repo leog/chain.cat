@@ -60,8 +60,13 @@ const sentence = (s: string) => {
 };
 
 export const publish = (e: Event) => call("POST", "/api/events", undefined, e);
-export const fetchEvents = (me: Me): Promise<Event[]> =>
-  call("GET", "/api/events", me).then((d) => d.events);
+/** `mail` says whether this server confirms email addresses. */
+export const fetchEvents = (
+  me: Me,
+): Promise<{ events: Event[]; mail: boolean }> =>
+  call("GET", "/api/events", me);
+export const confirmEmail = (token: string): Promise<string> =>
+  call("POST", "/api/confirm", undefined, { token }).then((d) => d.email);
 export const resolve = (me: Me, address: string): Promise<string> =>
   call("GET", `/api/resolve?address=${encodeURIComponent(address)}`, me).then(
     (d) => d.pubkey,
@@ -81,14 +86,16 @@ export type NamesView = {
 };
 export const namesView = (name: string, me: Me): Promise<NamesView> =>
   call("GET", `/api/names?name=${encodeURIComponent(name)}`, me);
-export const fetchBackup = (name: string): Promise<string> =>
-  call("GET", `/api/backup?name=${encodeURIComponent(name)}`).then(
-    (d) => d.backup,
-  );
+/** The saved key, or `sent` when it leaves only through a link mailed to its owner. `t` comes from that link. */
+export const fetchBackup = (
+  name: string,
+  t?: string | null,
+): Promise<{ backup?: string; sent?: boolean }> =>
+  call("GET", `/api/backup?${new URLSearchParams(t ? { name, t } : { name })}`);
 
 export type OwnerDesk = {
   offers: (Event & { email?: string })[];
-  people: { name: string; email?: string; news: boolean }[];
+  people: { name: string; email?: string; confirmed: boolean; news: boolean }[];
 };
 export const ownerDesk = (me: Me): Promise<OwnerDesk> =>
   call("GET", "/api/owner", me);

@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import type { Event } from "@chain/core";
-import { createServer } from "@chain/server";
+import { type AccountMail, createServer, type Mail } from "@chain/server";
 import { neon } from "@neondatabase/serverless";
 
 type Server = ReturnType<typeof createServer>;
@@ -16,13 +16,52 @@ const cache = globalThis as {
   chainTable?: Promise<unknown>;
 };
 
-const options = (secret: string) => ({
+const live = process.env.NODE_ENV === "production";
+
+const options = (secret: string, pending: Promise<unknown>[] = []) => ({
   secret,
   inboundToken: process.env.CHAIN_INBOUND_TOKEN,
   owner: process.env.CHAIN_OWNER,
-  // No mail provider yet: outgoing email is printed to the server log.
-  send: (mail: unknown) => console.log("[chain] email out\n", mail),
+  // ponytail: chain mail to outside addresses is not delivered, only noted (without its text
+  // in production). Deliver it once senders are capped and people can opt out, or anyone
+  // with a throwaway address can make this site email whoever they like.
+  send: (m: Mail) =>
+    console.log("[chain] email not delivered", live ? m.to : m),
+  mail: mailer(pending),
 });
+
+/** Account mail goes out through Resend once RESEND_API_KEY is set. In development it is printed. */
+function mailer(pending: Promise<unknown>[]) {
+  const key = process.env.RESEND_API_KEY;
+  if (!key)
+    return live
+      ? undefined
+      : (m: AccountMail) => console.log("[chain] account mail\n", m);
+  return (m: AccountMail) =>
+    void pending.push(
+      fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${key}`,
+          "content-type": "application/json",
+          "idempotency-key": m.once,
+        },
+        body: JSON.stringify({
+          from: m.from,
+          to: [m.to],
+          subject: m.subject,
+          text: m.text,
+        }),
+      }).then(
+        // 409 means a different mail already used this `once`: the cap on repeats, working.
+        (res) =>
+          res.ok ||
+          res.status === 409 ||
+          console.error("[chain] mail failed", res.status),
+        (err) => console.error("[chain] mail failed", err),
+      ),
+    );
+}
 
 /** Answers one API request: from Postgres when DATABASE_URL is set, else from a local file. */
 export async function serve(req: Request): Promise<Response> {
@@ -44,14 +83,14 @@ export async function serve(req: Request): Promise<Response> {
   const rows = await sql`select event from events order by seq`;
   const writes: Promise<unknown>[] = [];
   const res = await createServer({
-    ...options(secret),
+    ...options(secret, writes),
     events: rows.map((r) => r.event as Event),
     persist: (e) =>
       writes.push(
         sql`insert into events (id, event) values (${e.id}, ${JSON.stringify(e)}) on conflict (id) do nothing`,
       ),
   }).handle(req);
-  await Promise.all(writes); // a failed write fails the request instead of answering "stored"
+  await Promise.all(writes); // a failed write fails the request instead of answering "stored"; mail is waited for too
   return res;
 }
 

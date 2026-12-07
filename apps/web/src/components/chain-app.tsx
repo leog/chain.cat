@@ -5,7 +5,9 @@ import {
   address,
   type Chain,
   chains,
+  contact,
   type Event,
+  KIND,
   names,
   tugs,
 } from "@chain/core";
@@ -26,7 +28,7 @@ import { Owner } from "@/components/owner";
 import { Logo, useHref } from "@/components/shared";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { SignIn, Welcome } from "@/components/welcome";
+import { Confirm, SignIn, Welcome } from "@/components/welcome";
 import {
   fetchEvents,
   loadKey,
@@ -40,11 +42,15 @@ import { cn } from "@/lib/utils";
 export function ChainApp() {
   const params = useSearchParams();
   const as = params.get("as");
+  const href = useHref();
   const [me, setMe] = useState<Me | null>(); // undefined until this browser's key is read
   useEffect(() => setMe(loadKey(as)), [as]);
 
   if (me === undefined)
     return <p className="p-4 text-muted-foreground">Loading…</p>;
+  const confirm = params.get("confirm");
+  if (confirm)
+    return <Confirm token={confirm} next={me ? href() : href({ join: "1" })} />;
   if (me === null)
     return params.get("join") === "in" ? (
       <SignIn as={as} onDone={setMe} />
@@ -62,12 +68,15 @@ function Mailbox({ me }: { me: Me }) {
   const href = useHref();
   const [events, setEvents] = useState<Event[]>();
   const [offline, setOffline] = useState(false);
+  const [mail, setMail] = useState(false);
+  const [asked, setAsked] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
-      const next = await fetchEvents(me);
+      const { events: next, mail } = await fetchEvents(me);
       // Events are only ever added, so an equal count means nothing changed.
       setEvents((prev) => (prev?.length === next.length ? prev : next));
+      setMail(mail);
       setOffline(false);
     } catch {
       setOffline(true);
@@ -110,6 +119,17 @@ function Mailbox({ me }: { me: Me }) {
   );
   const pending = useMemo(() => tugs(events ?? [], me.pk), [events, me.pk]);
 
+  // The email this person left, while the server is still waiting for them to confirm it.
+  const left = events?.findLast(
+    (e) => e.kind === KIND.CONTACT && e.pubkey === me.pk,
+  );
+  const unconfirmed =
+    mail &&
+    left &&
+    !events?.some(
+      (e) => e.kind === KIND.CONFIRMED && e.content === left.content,
+    );
+
   const view = params.get("new");
   const chain = all.find((c) => c.id === params.get("c"));
   const focused = Boolean(view || chain); // on a phone, show either the list or the detail
@@ -145,6 +165,38 @@ function Mailbox({ me }: { me: Me }) {
       {offline && (
         <output className="block border-b bg-muted px-4 py-1.5 text-xs">
           Can’t reach the server. Retrying…
+        </output>
+      )}
+
+      {unconfirmed && (
+        <output className="block border-b bg-muted px-4 py-1.5 text-xs text-pretty">
+          {asked ? (
+            `Sent to ${left.content}. If nothing arrives, check spam: only one link goes out per day.`
+          ) : (
+            <>
+              Confirm {left.content} so your saved key can only be fetched
+              through a link sent there. Check your inbox, or{" "}
+              <button
+                type="button"
+                className="underline underline-offset-4"
+                onClick={() =>
+                  publish(
+                    contact(
+                      me.sk,
+                      left.content,
+                      left.tags.some((t) => t[0] === "news"),
+                    ),
+                  ).then(
+                    () => setAsked(true),
+                    () => {},
+                  )
+                }
+              >
+                send the link
+              </button>
+              .
+            </>
+          )}
         </output>
       )}
 

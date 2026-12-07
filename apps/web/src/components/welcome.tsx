@@ -14,10 +14,12 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Field, field, Submit, useForm } from "@/components/forms";
 import { Logo, useHref } from "@/components/shared";
+import { buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  confirmEmail,
   fetchBackup,
   type Me,
   type NamesView,
@@ -326,15 +328,20 @@ export function Welcome({ as, onDone }: Props) {
 /** Get back in with an address and the password that locks its saved key. */
 export function SignIn({ as, onDone }: Props) {
   const href = useHref();
+  const params = useSearchParams();
+  const t = params.get("t"); // present when arriving from the emailed link
+  const [sent, setSent] = useState(false);
   const { errors, busy, onSubmit } = useForm(async ({ name, password }) => {
+    setSent(false);
     if (!name) return { name: "Enter your address." };
     if (!password) return { password: "Enter your password." };
-    let saved: string;
+    let saved: string | undefined;
     try {
-      saved = await fetchBackup(local(name));
+      saved = (await fetchBackup(local(name), t)).backup;
     } catch (err) {
       return { name: (err as Error).message };
     }
+    if (!saved) return void setSent(true);
     try {
       const sk = restore(saved, password);
       saveKey(as, sk);
@@ -350,11 +357,23 @@ export function SignIn({ as, onDone }: Props) {
         <div className="flex flex-col gap-3">
           <Logo className="size-8" />
           <h1 className="text-2xl font-semibold tracking-tight">Sign in</h1>
+          {t && (
+            <p className="text-pretty text-muted-foreground">
+              Enter your password to finish.{" "}
+              <Link
+                href={href({ join: "in", name: params.get("name") ?? "" })}
+                className="text-foreground underline underline-offset-4"
+              >
+                Link expired?
+              </Link>
+            </p>
+          )}
         </div>
         <Field name="name" label="Address" error={errors.name}>
           <div className="flex items-center gap-2">
             <Input
               {...field("name", errors)}
+              defaultValue={params.get("name") ?? ""}
               autoFocus
               autoComplete="username"
               autoCapitalize="none"
@@ -373,6 +392,10 @@ export function SignIn({ as, onDone }: Props) {
             autoComplete="current-password"
           />
         </Field>
+        <output aria-live="polite" className="text-pretty empty:hidden">
+          {sent &&
+            "We sent a sign-in link to the email confirmed for that address. Open it on this device to finish."}
+        </output>
         <Submit busy={busy}>Sign in</Submit>
         <p className="text-xs text-muted-foreground">
           New here?{" "}
@@ -384,6 +407,39 @@ export function SignIn({ as, onDone }: Props) {
           </Link>
         </p>
       </form>
+    </Shell>
+  );
+}
+
+/** Where the link in a confirmation email lands. */
+export function Confirm({ token, next }: { token: string; next: string }) {
+  const [state, setState] = useState<{ ok: boolean; text: string }>();
+  useEffect(() => {
+    confirmEmail(token).then(
+      (email) => setState({ ok: true, text: `${email} is confirmed.` }),
+      (err: Error) => setState({ ok: false, text: err.message }),
+    );
+  }, [token]);
+  return (
+    <Shell>
+      <div className="flex flex-col items-start gap-3">
+        <Logo className="size-8" />
+        <h1 className="text-2xl font-semibold tracking-tight">
+          {!state
+            ? "Confirming…"
+            : state.ok
+              ? "Email confirmed"
+              : "That did not work"}
+        </h1>
+        <p aria-live="polite" className="text-pretty text-muted-foreground">
+          {state?.text}
+        </p>
+        {state && (
+          <Link href={next} className={buttonVariants({ variant: "outline" })}>
+            Continue
+          </Link>
+        )}
+      </div>
     </Shell>
   );
 }

@@ -44,7 +44,8 @@ export const usable = (name: string) => NAME.test(name) && !system.has(name) && 
 export type NameStatus = "invalid" | "reserved" | "taken" | "held" | "free";
 
 /** `owner` is the name whose holder runs this server. Without one, nothing is held back. */
-export function createMarket(all: Event[], owner?: string) {
+/** `notary` is the server's own key: only its confirmations of an email count. */
+export function createMarket(all: Event[], owner?: string, notary?: string) {
   const first = (e: Event, tag: string) => values(e, tag)[0] ?? "";
   const of = (kind: number) => all.filter((e) => e.kind === kind);
 
@@ -61,6 +62,9 @@ export function createMarket(all: Event[], owner?: string) {
   const left = (pk: string) => of(KIND.CONTACT).findLast((e) => e.pubkey === pk);
   const contact = (pk: string) => left(pk)?.content;
   /** Did they ask for news about Chain? */
+  /** Has this key proved it reads the email it last left? */
+  const confirmed = (pk: string) =>
+    of(KIND.CONFIRMED).some((e) => e.pubkey === notary && first(e, "p") === pk && e.content === contact(pk));
   const news = (pk: string) => first(left(pk) ?? ({ tags: [] } as unknown as Event), "news") === "1";
 
   /** Offers still standing: not dismissed, and for a name nobody has yet. */
@@ -105,5 +109,5 @@ export function createMarket(all: Event[], owner?: string) {
     };
   }
 
-  return { held, taken, admin, grantee, contact, news, offers, status, view };
+  return { held, taken, admin, grantee, contact, confirmed, news, offers, status, view };
 }

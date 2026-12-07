@@ -28,6 +28,7 @@ export const KIND = {
   DISMISS: 3422,
   CONTACT: 3430,
   BACKUP: 3431,
+  CONFIRMED: 3432,
 } as const;
 export const TUG_MAX = 280;
 
@@ -76,6 +77,9 @@ export const profile = (sk: Uint8Array, name: string) =>
 /** Leave an email address with the home server. It is never shown to other people. */
 export const contact = (sk: Uint8Array, email: string, news = false) =>
   sign(sk, KIND.CONTACT, news ? [["news", "1"]] : [], email);
+
+/** The home server's word that `pk` proved it reads `email`. Only the server's own key counts. */
+export const confirmed = (sk: Uint8Array, pk: string, email: string) => sign(sk, KIND.CONFIRMED, [["p", pk]], email);
 
 /** Leave a copy of the key with the home server, encrypted with a password it never sees (NIP-49). */
 export const backup = (sk: Uint8Array, password: string) => sign(sk, KIND.BACKUP, [], encrypt(sk, password));

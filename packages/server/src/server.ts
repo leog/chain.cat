@@ -1,12 +1,15 @@
 // The home server: stores events, enforces the rules, and decides who may read what.
 // `handle` takes a web-standard Request, so it runs under Next.js, Bun or plain Node.
-import { timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { getPublicKey } from "nostr-tools/pure";
 import { unpackEventFromToken, validateEvent as validateToken } from "nostr-tools/nip98";
 import { EMAIL, createBridge, type Mail } from "./bridge.ts";
-import { DOMAIN, KIND, TUG_MAX, chains, contacts, fold, marked, names, valid, values, type Event } from "@chain/core";
+import { DOMAIN, KIND, TUG_MAX, chains, confirmed, contacts, fold, marked, names, valid, values, type Event } from "@chain/core";
 import { OFFERS_EACH, OFFER_MAX, OFFER_MIN, createMarket, usable } from "./names.ts";
 
 export type { Mail };
+/** Mail about an account. The same `once` with the same mail must go out only once. */
+export type AccountMail = Mail & { once: string };
 
 const MAX_BODY = 200_000;
 const CLOCK_SLACK = 600; // seconds an event's date may be off from the server's
@@ -19,6 +22,12 @@ export function createServer(o: {
   /** Derives email people's keys and reply addresses. Keep it secret and stable. */
   secret: string;
   send(mail: Mail): void | Promise<void>;
+  /**
+   * Sends account mail: the link that confirms an email, and the link to sign in elsewhere.
+   * With it, offers need a confirmed email, and the saved key of a person with a confirmed
+   * email leaves only through a link mailed to them. Without it nothing is confirmed.
+   */
+  mail?(mail: AccountMail): void;
   domain?: string;
   /** Bearer token the mail provider's webhook must present. Inbound mail is off without it. */
   inboundToken?: string;
@@ -28,7 +37,36 @@ export function createServer(o: {
   const all = o.events;
   const domain = o.domain ?? DOMAIN;
   const bridge = createBridge({ events: all, secret: o.secret, domain, send: o.send, publish });
-  const market = createMarket(all, o.owner);
+  const hmac = (s: string) => createHmac("sha256", o.secret).update(s).digest();
+  const notary = new Uint8Array(hmac("key:server")); // signs "this email was confirmed"
+  const market = createMarket(all, o.owner, getPublicKey(notary));
+  const system = `Chain <chain@${domain}>`;
+
+  // Link tokens. `until` is the same for a whole span, so asking twice in one span writes the
+  // same mail and the provider sends it once. A token lives between one and two spans.
+  const [HOUR, DAY] = [3600, 86400];
+  const until = (span: number) => (Math.floor(Date.now() / 1000 / span) + 2) * span;
+  const seal = (what: string, exp: number) => `${exp}.${hmac(`${what}:${exp}`).toString("hex").slice(0, 32)}`;
+  function sealed(what: string, token: string) {
+    const exp = Number(token.split(".")[0]);
+    const [got, want] = [Buffer.from(token), Buffer.from(seal(what, exp))];
+    return exp > Date.now() / 1000 && got.length === want.length && timingSafeEqual(got, want);
+  }
+  // Links go to the real site, never to whatever host a request claimed, except on a dev machine.
+  const site = (url: URL) => (url.hostname === "localhost" ? url.origin : `https://${domain}`);
+
+  /** Mail the link that proves a person reads the address they left. One per address per day. */
+  function askToConfirm(e: Event, at: string) {
+    if (!o.mail || market.confirmed(e.pubkey)) return;
+    const exp = until(DAY);
+    o.mail({
+      from: system,
+      to: e.content,
+      subject: "Confirm your email for Chain",
+      text: `Someone, hopefully you, gave this address to Chain (${domain}).\n\nConfirm it is yours:\n${at}/?confirm=${e.pubkey}.${seal(`confirm:${e.pubkey}:${e.content}`, exp)}\n\nThe link works for a day. If this was not you, ignore this email and nothing happens.`,
+      once: `confirm/${hmac(`once:${e.content.toLowerCase()}`).toString("hex").slice(0, 32)}/${exp}`,
+    });
+  }
 
   /** Why an event may not be stored, or undefined if it may. */
   function check(e: Event): string | undefined {
@@ -58,6 +96,7 @@ export function createServer(o: {
         if (!Number.isInteger(amount) || amount < OFFER_MIN || amount > OFFER_MAX)
           return `invalid: offer between ${OFFER_MIN} and ${OFFER_MAX} dollars`;
         if (!market.contact(me)) return "restricted: leave an email address first, so you can be reached";
+        if (o.mail && !market.confirmed(me)) return "restricted: confirm your email first, we sent you a link";
         if (all.filter((x) => x.kind === KIND.OFFER && x.pubkey === me).length >= OFFERS_EACH)
           return "restricted: that is enough offers from one browser";
         return;
@@ -129,6 +168,8 @@ export function createServer(o: {
           ? mine.has(e.id)
           : e.kind === KIND.CONTACT
             ? e.pubkey === me
+            : e.kind === KIND.CONFIRMED
+              ? values(e, "p")[0] === me
             : (e.kind === KIND.LINK || e.kind === KIND.LOCK) && mine.has(marked(e, "root") ?? ""),
     );
     const people = new Set([me, ...out.flatMap((e) => [e.pubkey, ...values(e, "p")])]);
@@ -169,12 +210,24 @@ export function createServer(o: {
     try {
       switch (`${req.method} ${url.pathname}`) {
         case "POST /api/events": {
-          const refused = publish(await body(req));
-          return refused ? fail(refused.startsWith("restricted") ? 403 : 400, refused) : json({});
+          const e = await body(req);
+          const refused = publish(e);
+          if (refused) return fail(refused.startsWith("restricted") ? 403 : 400, refused);
+          if (e.kind === KIND.CONTACT) askToConfirm(e, site(url));
+          return json({});
         }
         case "GET /api/events": {
           const me = await whois(req);
-          return me ? json({ events: visible(me) }) : fail(401, "sign in");
+          return me ? json({ events: visible(me), mail: Boolean(o.mail) }) : fail(401, "sign in");
+        }
+        case "POST /api/confirm": {
+          // A POST from the page the link opens, so a mail scanner that only fetches links confirms nothing.
+          const [pk = "", ...rest] = String((await body(req))?.token).split(".");
+          const email = market.contact(pk);
+          if (!email || !sealed(`confirm:${pk}:${email}`, rest.join(".")))
+            return fail(400, "invalid: that link has expired or been replaced, ask for a new one");
+          if (!market.confirmed(pk)) publish(confirmed(notary, pk, email), true);
+          return json({ email });
         }
         case "GET /api/resolve": {
           if (!(await whois(req))) return fail(401, "sign in");
@@ -191,11 +244,30 @@ export function createServer(o: {
           // Public board for everyone; a key's own email and offers only to a request it signed.
           return json(market.view((url.searchParams.get("name") ?? "").toLowerCase(), (await whois(req)) ?? ""));
         case "GET /api/backup": {
-          // ponytail: anyone who knows a name can fetch its encrypted key and guess passwords
-          // offline, slowed only by scrypt. Send it by emailed link instead once mail is connected.
+          // ponytail: without a confirmed email, anyone who knows a name can fetch its encrypted
+          // key and guess passwords offline, slowed only by scrypt. Require an email to close it.
           const pubkey = lookup(url.searchParams.get("name") ?? "");
           const saved = all.findLast((e) => e.kind === KIND.BACKUP && e.pubkey === pubkey);
-          return saved ? json({ backup: saved.content }) : fail(404, "no saved key for that address");
+          if (!pubkey || !saved) return fail(404, "no saved key for that address");
+          if (!o.mail || !market.confirmed(pubkey)) return json({ backup: saved.content });
+
+          // A confirmed email closes that: the key leaves only through a link mailed to it.
+          // The link can be used until it expires; what it opens still needs the password.
+          const t = url.searchParams.get("t");
+          if (t)
+            return sealed(`signin:${pubkey}`, t)
+              ? json({ backup: saved.content })
+              : fail(403, "restricted: that link has expired, ask for a new one");
+          const exp = until(HOUR);
+          const link = `${site(url)}/?${new URLSearchParams({ join: "in", name: names(all).get(pubkey)!, t: seal(`signin:${pubkey}`, exp) })}`;
+          o.mail({
+            from: system,
+            to: market.contact(pubkey)!,
+            subject: "Your sign-in link for Chain",
+            text: `Open this on the device you want to sign in on, then enter your password:\n${link}\n\nThe link works for about an hour. If you did not ask for it, ignore this email: without your password it opens nothing.`,
+            once: `signin/${pubkey}/${exp}`,
+          });
+          return json({ sent: true }, 202);
         }
         case "GET /api/owner": {
           // Everything the owner needs to answer offers and write to people: emails included.
@@ -205,7 +277,7 @@ export function createServer(o: {
             offers: market.offers().map((e) => ({ ...e, email: market.contact(e.pubkey) })),
             people: [...names(all)]
               .filter(([, name]) => !name.includes("@"))
-              .map(([pk, name]) => ({ name, email: market.contact(pk), news: market.news(pk) })),
+              .map(([pk, name]) => ({ name, email: market.contact(pk), confirmed: market.confirmed(pk), news: market.news(pk) })),
           });
         }
         case "POST /api/inbound": {

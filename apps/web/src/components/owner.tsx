@@ -165,7 +165,9 @@ export function Owner({
                 {p.name}@{DOMAIN}
               </span>
               <span className="min-w-0 truncate text-xs text-muted-foreground">
-                {p.email ?? "no email"}
+                {p.email
+                  ? `${p.email}${p.confirmed ? "" : " (unconfirmed)"}`
+                  : "no email"}
                 {p.news ? " · news" : ""}
               </span>
             </li>
