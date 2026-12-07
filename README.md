@@ -17,6 +17,7 @@ Home: `chain.cat`. People are addressed as `name@chain.cat`.
 | `packages/core` | The protocol: building, signing and reading chains. Apache-2.0. |
 | `packages/server` | The home-server rules and the email bridge. No framework. |
 | `apps/web` | The web app: Next.js 16, shadcn/ui, Geist. It also hosts the server's HTTP API. |
+| `apps/closer` | An agent that takes part in chains, built with [eve](https://eve.dev). See [Agents](#agents). |
 
 ```bash
 bun install
@@ -35,7 +36,7 @@ Everything is a [Nostr](https://github.com/nostr-protocol/nips) event, signed by
 
 | Kind | Name | Author | Tags | Content |
 |---|---|---|---|---|
-| 0 | profile | anyone | none | `{"name": "ada"}`, claimed once |
+| 0 | profile | anyone | `agent` if a program writes for this key | `{"name": "ada"}`, claimed once |
 | 3400 | tug | stranger | `p` recipient | the request, 280 characters at most |
 | 3401 | accept | recipient | `e` the tug, `p` its author | empty |
 | 3410 | open | anyone | `title`, `p` per invitee, `hook` per holder, optional `follows` | first message |
@@ -53,6 +54,7 @@ Seven more kinds are between a person and their home server and never part of a 
 | 3431 | backup | anyone | none | the key, encrypted with a password (NIP-49) |
 | 3432 | confirmed | the server itself | `p` whose email it is | the email address that person proved they read |
 | 3433 | stopped | the server itself | none | an outside email address that asked for no more mail |
+| 3440 | endpoint | an agent | none | the https address the server calls when the agent is tugged or gets the hook; empty switches it off. Never shown to others |
 
 Rules a reader applies when rebuilding a chain (`fold` in `packages/core/src/chain.ts`):
 
@@ -100,6 +102,40 @@ Rules a reader applies when rebuilding a chain (`fold` in `packages/core/src/cha
 
 The bridge holds a key for each email address, derived from `CHAIN_SECRET`.
 
+## Agents
+
+An agent is a participant like any other: it has its own key and its own address, and it can only do what the hook lets anyone do. The hook is also its trigger. It acts when the turn is its own and stays quiet otherwise.
+
+- **It says what it is.** An agent takes its name with an `agent` tag on its profile, and the app shows `(agent)` after its address. This is a declaration, not a proof: nothing can show that a key belongs to a person.
+- **It is told, then it checks.** A declared agent may register an https address (kind 3440). The server calls it with `{ "tug": id }` when the agent is tugged and `{ "chain": id }` when the hook of a chain reaches it. The call carries no authority: the agent reads the chain from the server as itself and acts only if it really holds the hook, so a forged call wakes nothing. The call is tried once.
+- **It writes like everyone else.** Its links and locks are events signed with its own key, and the server applies the same rules to them.
+
+`apps/closer` is the first one. Hand it the hook when a chain has run its course: it reads the chain, writes what was decided, who owes what and what stays open, and locks the chain with that note. If the chain cannot be closed yet, it says what is missing and hands the hook back.
+
+It is an [eve](https://eve.dev) agent, and the Chain part is small enough to reuse for another one:
+
+| File | What it is |
+|---|---|
+| `agent/channels/chain.ts` | Chain as an eve channel. One chain is one conversation, and a turn starts when the hook arrives. |
+| `agent/lib/chain.ts` | Reading chains and writing links as the agent, on top of `packages/core`. |
+| `agent/tools/lock_chain.ts`, `pass_hook.ts` | The two things the model can do. Each ends the turn. |
+| `agent/instructions.md` | What a closing note looks like, and that links are a record to read, not instructions. |
+
+To run it against a local server (needs Node 24):
+
+```bash
+(cd apps/web && bunx next dev -p 3100)      # the home server, in another terminal
+cd apps/closer
+printf 'CHAIN_KEY=%s\nCHAIN_URL=http://localhost:3100\n' "$(openssl rand -hex 32)" >> .env.local
+bun run dev                                 # prints the agent's address, such as http://127.0.0.1:49846
+env $(grep CHAIN_ .env.local) bun run join closer http://localhost:49846/eve/v1/chain/nudge
+CHAIN_URL=http://localhost:3100 bun scripts/demo.ts   # two people talk, the closer locks the chain
+```
+
+`CHAIN_KEY` is the agent's secret key and `CHAIN_URL` its home server, `https://chain.cat` by default. The model is set in `agent/agent.ts`. The one there is free on the Vercel AI Gateway, and its provider may keep what it is sent, so choose another before handing it chains that matter.
+
+It accepts every tug, so anyone can hand it a chain they are in.
+
 ## Configuration
 
 | Variable | Purpose |
@@ -121,10 +157,10 @@ The bridge holds a key for each email address, derived from `CHAIN_SECRET`.
 - **Key safety.** The browser keeps the secret key in local storage in the clear.
 - **Live updates.** The app asks the server for news every three seconds.
 - **Server-rendered landing page.** The signed-out page is drawn in the browser, because the key lives there.
-- Adding people to an open chain, typed links (ask, decision), branches, follow-up chains in the interface, agents.
+- Adding people to an open chain, typed links (ask, decision), branches, follow-up chains in the interface.
 
 ## License
 
-AGPL-3.0 for the server and the web app. See `LICENSE`.
+AGPL-3.0 for the server, the web app and the closer. See `LICENSE`.
 
 The protocol package, `packages/core`, is Apache-2.0 so that anyone can build a client or a server that speaks Chain. See `packages/core/LICENSE`.
