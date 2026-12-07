@@ -70,7 +70,7 @@ export function Welcome({ as, onDone }: Props) {
     let live = true;
     const timer = setTimeout(
       () =>
-        namesView(name, me.pk)
+        namesView(name, me)
           .then((v) => live && setInfo(v))
           .catch(() => {}),
       200,
@@ -79,7 +79,7 @@ export function Welcome({ as, onDone }: Props) {
       live = false;
       clearTimeout(timer);
     };
-  }, [name, me.pk, tick]);
+  }, [name, me, tick]);
 
   const state = info?.name?.name === name ? info.name : undefined;
   const offering = state?.status === "held" && !state.granted;

@@ -7,7 +7,9 @@ export const OFFER_MAX = 100_000;
 export const OFFERS_EACH = 20; // per key, so one browser cannot flood the board
 
 const NAME = /^[a-z0-9][a-z0-9._-]{0,31}$/;
-const SYSTEM = "chain reply admin postmaster abuse support hello noreply no-reply";
+// Includes the mailboxes certificate authorities write to when checking who controls a domain.
+const SYSTEM = `chain reply admin administrator hostmaster webmaster postmaster root abuse support security
+  billing info www hello noreply no-reply mailer-daemon`;
 
 // Kept for their owners: nobody can claim these or make an offer for them.
 const BRANDS = `google apple amazon microsoft meta facebook instagram whatsapp twitter tesla netflix
@@ -50,9 +52,9 @@ export function createMarket(all: Event[], owner?: string) {
   const taken = (name: string) => [...names(all).values()].includes(name);
   /** The key of whoever holds the owner name: the only one who may grant names or dismiss offers. */
   const admin = () => (owner ? [...names(all)].find(([, name]) => name === owner)?.[0] : undefined);
-  /** Who a held-back name was granted to. The first grant stands. */
+  /** Who a held-back name was granted to. Until it is claimed, the latest grant stands. */
   const grantee = (name: string) => {
-    const g = of(KIND.GRANT).find((e) => first(e, "name") === name);
+    const g = of(KIND.GRANT).findLast((e) => first(e, "name") === name);
     return g ? first(g, "p") : undefined;
   };
   /** The email a key last left, if any. */

@@ -9,6 +9,7 @@ import { OFFERS_EACH, OFFER_MAX, OFFER_MIN, createMarket, usable } from "./names
 export type { Mail };
 
 const MAX_BODY = 200_000;
+const CLOCK_SLACK = 600; // seconds an event's date may be off from the server's
 
 export function createServer(o: {
   /** Every stored event, oldest first. The server appends to it. */
@@ -63,7 +64,9 @@ export function createServer(o: {
       }
       case KIND.GRANT: {
         const ok = usable(values(e, "name")[0] ?? "") && /^[0-9a-f]{64}$/.test(values(e, "p")[0] ?? "");
-        return me === market.admin() && ok ? undefined : "restricted: only the owner grants names";
+        if (me !== market.admin() || !ok) return "restricted: only the owner grants names";
+        // A key holds one name for good, so this grant could never be claimed.
+        return names(all).has(values(e, "p")[0]!) ? "invalid: that key already has an address" : undefined;
       }
       case KIND.DISMISS: {
         const known = all.some((x) => x.kind === KIND.OFFER && x.id === values(e, "e")[0]);
@@ -108,6 +111,7 @@ export function createServer(o: {
   function publish(e: Event, trusted = false): string | undefined {
     if (!valid(e)) return "invalid: bad id or signature";
     if (all.some((x) => x.id === e.id)) return;
+    if (!trusted && !(Math.abs(e.created_at - Date.now() / 1000) <= CLOCK_SLACK)) return "invalid: check your clock";
     const refused = trusted ? undefined : check(e);
     if (refused) return refused;
     all.push(e);
@@ -134,9 +138,14 @@ export function createServer(o: {
   /** An address to a pubkey. An outside email address gets a bridge key on first use. */
   function resolve(input: string): string | undefined {
     const a = input.trim().toLowerCase();
-    const local = a.endsWith(`@${domain}`) ? a.slice(0, -domain.length - 1) : a.includes("@") ? undefined : a;
-    if (local !== undefined) return [...names(all)].find(([, name]) => name === local)?.[0];
-    return EMAIL.test(a) ? bridge.person(a) : undefined;
+    return a.endsWith(`@${domain}`) || !a.includes("@") ? lookup(a) : EMAIL.test(a) ? bridge.person(a) : undefined;
+  }
+
+  /** Who holds `ada` or `ada@chain.cat`. Unlike resolve it never stores anything, so anyone may ask. */
+  function lookup(input: string): string | undefined {
+    const a = input.trim().toLowerCase();
+    const local = a.endsWith(`@${domain}`) ? a.slice(0, -domain.length - 1) : a;
+    return [...names(all)].find(([, name]) => name === local)?.[0];
   }
 
   async function whois(req: Request): Promise<string | undefined> {
@@ -175,17 +184,16 @@ export function createServer(o: {
         case "GET /api/nostr.json":
         case "GET /.well-known/nostr.json": {
           const name = (url.searchParams.get("name") ?? "").toLowerCase();
-          const pubkey = name.includes("@") ? undefined : resolve(name);
+          const pubkey = name.includes("@") ? undefined : lookup(name);
           return json({ names: pubkey ? { [name]: pubkey } : {} }, 200, { "access-control-allow-origin": "*" });
         }
-        case "GET /api/names": {
-          const q = url.searchParams;
-          return json(market.view((q.get("name") ?? "").toLowerCase(), q.get("pk") ?? ""));
-        }
+        case "GET /api/names":
+          // Public board for everyone; a key's own email and offers only to a request it signed.
+          return json(market.view((url.searchParams.get("name") ?? "").toLowerCase(), (await whois(req)) ?? ""));
         case "GET /api/backup": {
           // ponytail: anyone who knows a name can fetch its encrypted key and guess passwords
           // offline, slowed only by scrypt. Send it by emailed link instead once mail is connected.
-          const pubkey = resolve(url.searchParams.get("name") ?? "");
+          const pubkey = lookup(url.searchParams.get("name") ?? "");
           const saved = all.findLast((e) => e.kind === KIND.BACKUP && e.pubkey === pubkey);
           return saved ? json({ backup: saved.content }) : fail(404, "no saved key for that address");
         }

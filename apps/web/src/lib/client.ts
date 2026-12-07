@@ -79,8 +79,8 @@ export type NamesView = {
   email?: string;
   min: number;
 };
-export const namesView = (name: string, pk: string): Promise<NamesView> =>
-  call("GET", `/api/names?name=${encodeURIComponent(name)}&pk=${pk}`);
+export const namesView = (name: string, me: Me): Promise<NamesView> =>
+  call("GET", `/api/names?name=${encodeURIComponent(name)}`, me);
 export const fetchBackup = (name: string): Promise<string> =>
   call("GET", `/api/backup?name=${encodeURIComponent(name)}`).then(
     (d) => d.backup,

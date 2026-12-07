@@ -78,7 +78,7 @@ Rules a reader applies when rebuilding a chain (`fold` in `packages/core/src/cha
 | `GET /api/events` | Everything the signed-in person may read |
 | `GET /api/resolve?address=` | An address to a public key |
 | `GET /.well-known/nostr.json?name=` | Name lookup for other Nostr software (NIP-05) |
-| `GET /api/names?name=&pk=` | Whether a name is free, taken or held back, the public board of offers, and that key's own offers |
+| `GET /api/names?name=` | Whether a name is free, taken or held back and the public board of offers. Signed, it adds the caller's own offers and email |
 | `GET /api/backup?name=` | The password-encrypted key saved for an address, for signing in on another device |
 | `GET /api/owner` | For the owner only: standing offers with emails, and who left an email |
 | `POST /api/inbound` | Incoming email from the mail provider's webhook |

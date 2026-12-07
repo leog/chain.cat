@@ -21,13 +21,15 @@ import {
   token,
   type Event,
 } from "@chain/core";
+import { finalizeEvent } from "nostr-tools/pure";
 import { createServer, type Mail } from "./server.ts";
 
 const ORIGIN = "http://chain.test";
 
 function setup(owner?: string) {
   const outbox: Mail[] = [];
-  const server = createServer({ events: [], secret: "test secret", send: (m) => void outbox.push(m), owner });
+  const events: Event[] = [];
+  const server = createServer({ events, secret: "test secret", send: (m) => void outbox.push(m), owner });
   const person = (name: string) => {
     const sk = generateSecretKey();
     assert.equal(server.publish(profile(sk, name)), undefined);
@@ -42,7 +44,7 @@ function setup(owner?: string) {
     return { status: res.status, ...((await res.json()) as Record<string, any>) };
   };
   const mine = async (p: { sk: Uint8Array }): Promise<Event[]> => (await get("/api/events", p.sk)).events;
-  return { server, outbox, person, post, get, mine };
+  return { server, events, outbox, person, post, get, mine };
 }
 
 test("the server enforces names, tugs, turns and privacy", async () => {
@@ -109,6 +111,8 @@ test("a stranger's email is a tug, and the message appears once accepted", async
   assert.match(server.receive(mail), /^rejected/); // unverified senders are dropped
   assert.equal(server.receive({ ...mail, verified: true }), "tugged");
   assert.match(server.receive({ ...mail, verified: true }), /^ignored/);
+  const forged = { ...mail, from: '"<eve@example.com>" <bob@example.com>', verified: true };
+  assert.match(server.receive(forged), /^ignored/); // still bob: a display name is not the sender
 
   const [k] = tugs(await mine(leo), leo.pk);
   assert.equal(k!.content, "Your talk: Loved it. Coffee?");
@@ -122,7 +126,7 @@ test("a stranger's email is a tug, and the message appears once accepted", async
 });
 
 test("short names are held back until the owner grants an offer", async () => {
-  const { person, post, get } = setup("leog");
+  const { server, person, post, get } = setup("leog");
   const leog = person("leog"); // the owner's own name is never held back
   const [ana, eve] = [generateSecretKey(), generateSecretKey()];
   const pk = getPublicKey(ana);
@@ -130,6 +134,11 @@ test("short names are held back until the owner grants an offer", async () => {
   assert.equal(await post(profile(ana, "ana")), 403); // four characters or fewer
   assert.equal(await post(profile(ana, "music")), 403); // a common word
   assert.equal(await post(profile(generateSecretKey(), "nike")), 400); // brands are not for anyone
+  assert.equal(await post(profile(generateSecretKey(), "hostmaster")), 400); // nor the mailboxes that prove domain control
+  assert.equal(await post({ ...contact(ana, "ana@example.com"), created_at: 1e15 }), 400); // bad signature
+  const dated = finalizeEvent({ kind: 3430, tags: [], content: "ana@example.com", created_at: 1e12 }, ana);
+  assert.equal(server.publish(dated), "invalid: check your clock");
+  assert.equal(await post(contact(ana, "ana@example.com\u200b")), 400); // invisible characters
   assert.equal((await get("/api/names?name=ana")).name.status, "held");
   assert.equal((await get("/api/names?name=anabel")).name.status, "free");
 
@@ -150,13 +159,19 @@ test("short names are held back until the owner grants an offer", async () => {
 
   assert.equal(await post(dismiss(ana, junk.id)), 403); // only the owner
   assert.equal(await post(dismiss(leog.sk, junk.id)), 200);
-  const board = await get(`/api/names?name=ana&pk=${pk}`);
+  const board = await get("/api/names?name=ana", ana);
+  assert.equal(board.email, "ana@example.com");
+  const asked = await get(`/api/names?name=ana&pk=${pk}`); // naming a key is not being it
+  assert.equal(asked.email, undefined);
+  assert.deepEqual(asked.mine, []);
   assert.deepEqual(board.board, [{ name: "ana", top: 50, offers: 1 }]);
   assert.deepEqual(board.mine, [{ name: "ana", amount: 50, top: 50, granted: false }]);
 
   assert.equal(await post(grant(ana, "ana", pk)), 403); // only the owner
-  assert.equal(await post(grant(leog.sk, "ana", pk)), 200);
-  assert.equal((await get(`/api/names?name=ana&pk=${pk}`)).name.granted, true);
+  assert.equal(await post(grant(leog.sk, "bob", leog.pk)), 400); // a key with a name cannot claim another
+  assert.equal(await post(grant(leog.sk, "ana", getPublicKey(eve))), 200);
+  assert.equal(await post(grant(leog.sk, "ana", pk)), 200); // the latest grant stands
+  assert.equal((await get("/api/names?name=ana", ana)).name.granted, true);
   assert.equal((await get("/api/names?name=ana")).name.status, "taken"); // to everyone else
   assert.equal(await post(profile(eve, "ana")), 403);
   assert.equal(await post(profile(ana, "ana")), 200);
@@ -165,10 +180,12 @@ test("short names are held back until the owner grants an offer", async () => {
 });
 
 test("a key saved with a password comes back on another device", async () => {
-  const { post, get } = setup();
+  const { events, post, get } = setup();
   const sk = generateSecretKey();
   assert.equal(await post(profile(sk, "grace")), 200);
   assert.equal((await get("/api/backup?name=grace")).status, 404);
+  assert.equal((await get("/api/backup?name=x@example.com")).status, 404);
+  assert.equal(events.length, 1); // asking stores nothing
   assert.equal(await post(backup(sk, "correct horse battery")), 200);
 
   const { backup: saved } = await get("/api/backup?name=grace@chain.cat");

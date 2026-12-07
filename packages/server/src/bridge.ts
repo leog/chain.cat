@@ -22,8 +22,11 @@ export type Mail = { from: string; to: string; subject: string; text: string; re
 /** `verified` means the mail provider confirmed the sender's domain (DMARC pass). */
 export type Inbound = { from: string; to: string; subject: string; text: string; verified?: boolean };
 
-export const EMAIL = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/;
-const bare = (s: string) => (/<([^>]+)>/.exec(s)?.[1] ?? s).trim().toLowerCase();
+// ponytail: ASCII only, so look-alike and invisible characters cannot pass for another address.
+// Widen it deliberately if international addresses are ever needed.
+export const EMAIL = /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i;
+// The address is the last <…>: a display name may itself contain a forged one.
+const bare = (s: string) => (/<([^<>]+)>\s*$/.exec(s)?.[1] ?? s).trim().toLowerCase();
 const oneLine = (s: string) => s.replace(/[\r\n]+/g, " ").trim();
 
 // ponytail: naive quote stripping. Swap for a real reply parser once real mail clients disagree.
