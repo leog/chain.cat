@@ -4,11 +4,10 @@ import { timingSafeEqual } from "node:crypto";
 import { unpackEventFromToken, validateEvent as validateToken } from "nostr-tools/nip98";
 import { EMAIL, createBridge, type Mail } from "./bridge.ts";
 import { DOMAIN, KIND, TUG_MAX, chains, contacts, fold, marked, names, valid, values, type Event } from "@chain/core";
+import { OFFERS_EACH, OFFER_MAX, OFFER_MIN, createMarket, usable } from "./names.ts";
 
 export type { Mail };
 
-const NAME = /^[a-z0-9][a-z0-9._-]{0,31}$/;
-const RESERVED = new Set(["chain", "reply", "admin", "postmaster", "abuse", "support", "hello", "noreply", "no-reply"]);
 const MAX_BODY = 200_000;
 
 export function createServer(o: {
@@ -22,10 +21,13 @@ export function createServer(o: {
   domain?: string;
   /** Bearer token the mail provider's webhook must present. Inbound mail is off without it. */
   inboundToken?: string;
+  /** The name whose holder runs this server. Setting it holds short and common names back for offers. */
+  owner?: string;
 }) {
   const all = o.events;
   const domain = o.domain ?? DOMAIN;
   const bridge = createBridge({ events: all, secret: o.secret, domain, send: o.send, publish });
+  const market = createMarket(all, o.owner);
 
   /** Why an event may not be stored, or undefined if it may. */
   function check(e: Event): string | undefined {
@@ -39,9 +41,33 @@ export function createServer(o: {
         if ([...known.values()].includes(name)) return "invalid: that name is taken";
         if (name.includes("@"))
           return EMAIL.test(name) && bridge.pubkey(name) === me ? undefined : "restricted: email names belong to the bridge";
-        return NAME.test(name) && !RESERVED.has(name)
-          ? undefined
-          : "invalid: use up to 32 lowercase letters, digits, dots or dashes";
+        if (!usable(name)) return "invalid: use up to 32 lowercase letters, digits, dots or dashes";
+        return market.held(name) && market.grantee(name) !== me
+          ? "restricted: that name is held back, make an offer for it"
+          : undefined;
+      }
+      case KIND.CONTACT:
+        return EMAIL.test(e.content) && e.content.length <= 254 ? undefined : "invalid: that is not an email address";
+      case KIND.BACKUP:
+        return /^ncryptsec1[a-z0-9]{50,400}$/.test(e.content) ? undefined : "invalid: not an encrypted key";
+      case KIND.OFFER: {
+        const name = values(e, "name")[0] ?? "";
+        const amount = Number(values(e, "amount")[0]);
+        if (market.status(name) !== "held") return "invalid: that name is not open to offers";
+        if (!Number.isInteger(amount) || amount < OFFER_MIN || amount > OFFER_MAX)
+          return `invalid: offer between ${OFFER_MIN} and ${OFFER_MAX} dollars`;
+        if (!market.contact(me)) return "restricted: leave an email address first, so you can be reached";
+        if (all.filter((x) => x.kind === KIND.OFFER && x.pubkey === me).length >= OFFERS_EACH)
+          return "restricted: that is enough offers from one browser";
+        return;
+      }
+      case KIND.GRANT: {
+        const ok = usable(values(e, "name")[0] ?? "") && /^[0-9a-f]{64}$/.test(values(e, "p")[0] ?? "");
+        return me === market.admin() && ok ? undefined : "restricted: only the owner grants names";
+      }
+      case KIND.DISMISS: {
+        const known = all.some((x) => x.kind === KIND.OFFER && x.id === values(e, "e")[0]);
+        return me === market.admin() && known ? undefined : "restricted: only the owner dismisses offers";
       }
       case KIND.TUG: {
         const to = values(e, "p")[0];
@@ -97,7 +123,9 @@ export function createServer(o: {
         ? e.pubkey === me || values(e, "p")[0] === me
         : e.kind === KIND.OPEN
           ? mine.has(e.id)
-          : (e.kind === KIND.LINK || e.kind === KIND.LOCK) && mine.has(marked(e, "root") ?? ""),
+          : e.kind === KIND.CONTACT
+            ? e.pubkey === me
+            : (e.kind === KIND.LINK || e.kind === KIND.LOCK) && mine.has(marked(e, "root") ?? ""),
     );
     const people = new Set([me, ...out.flatMap((e) => [e.pubkey, ...values(e, "p")])]);
     return [...all.filter((e) => e.kind === KIND.PROFILE && people.has(e.pubkey)), ...out];
@@ -149,6 +177,28 @@ export function createServer(o: {
           const name = (url.searchParams.get("name") ?? "").toLowerCase();
           const pubkey = name.includes("@") ? undefined : resolve(name);
           return json({ names: pubkey ? { [name]: pubkey } : {} }, 200, { "access-control-allow-origin": "*" });
+        }
+        case "GET /api/names": {
+          const q = url.searchParams;
+          return json(market.view((q.get("name") ?? "").toLowerCase(), q.get("pk") ?? ""));
+        }
+        case "GET /api/backup": {
+          // ponytail: anyone who knows a name can fetch its encrypted key and guess passwords
+          // offline, slowed only by scrypt. Send it by emailed link instead once mail is connected.
+          const pubkey = resolve(url.searchParams.get("name") ?? "");
+          const saved = all.findLast((e) => e.kind === KIND.BACKUP && e.pubkey === pubkey);
+          return saved ? json({ backup: saved.content }) : fail(404, "no saved key for that address");
+        }
+        case "GET /api/owner": {
+          // Everything the owner needs to answer offers and write to people: emails included.
+          const me = await whois(req);
+          if (!me || me !== market.admin()) return fail(403, "restricted: owner only");
+          return json({
+            offers: market.offers().map((e) => ({ ...e, email: market.contact(e.pubkey) })),
+            people: [...names(all)]
+              .filter(([, name]) => !name.includes("@"))
+              .map(([pk, name]) => ({ name, email: market.contact(pk), news: market.news(pk) })),
+          });
         }
         case "POST /api/inbound": {
           const want = Buffer.from(`Bearer ${o.inboundToken}`);

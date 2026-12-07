@@ -1,4 +1,5 @@
 // Chain protocol v0: tugs, the hook, locking. Every event is a signed Nostr event (NIP-01).
+import { decrypt, encrypt } from "nostr-tools/nip49";
 import { getToken } from "nostr-tools/nip98";
 import {
   finalizeEvent,
@@ -14,7 +15,20 @@ export { generateSecretKey, getPublicKey };
 
 export const DOMAIN = "chain.cat";
 // 0 is the standard Nostr profile. The rest are unallocated in the NIPs kind table as of 2026-12-06.
-export const KIND = { PROFILE: 0, TUG: 3400, ACCEPT: 3401, OPEN: 3410, LINK: 3411, LOCK: 3412 } as const;
+export const KIND = {
+  PROFILE: 0,
+  TUG: 3400,
+  ACCEPT: 3401,
+  OPEN: 3410,
+  LINK: 3411,
+  LOCK: 3412,
+  // Between a person and their home server, not part of a chain:
+  OFFER: 3420,
+  GRANT: 3421,
+  DISMISS: 3422,
+  CONTACT: 3430,
+  BACKUP: 3431,
+} as const;
 export const TUG_MAX = 280;
 
 export type Chain = {
@@ -58,6 +72,26 @@ export const token = (sk: Uint8Array, url: string, method: string) =>
 /** Claim a name. People are `name@chain.cat`; a name with an "@" is an email person. */
 export const profile = (sk: Uint8Array, name: string) =>
   sign(sk, KIND.PROFILE, [], JSON.stringify({ name }));
+
+/** Leave an email address with the home server. It is never shown to other people. */
+export const contact = (sk: Uint8Array, email: string, news = false) =>
+  sign(sk, KIND.CONTACT, news ? [["news", "1"]] : [], email);
+
+/** Leave a copy of the key with the home server, encrypted with a password it never sees (NIP-49). */
+export const backup = (sk: Uint8Array, password: string) => sign(sk, KIND.BACKUP, [], encrypt(sk, password));
+/** The key inside a backup. Throws if the password is wrong. */
+export const restore = (encrypted: string, password: string): Uint8Array => decrypt(encrypted, password);
+
+/** Offer whole dollars for a name the home server holds back. Not binding. */
+export const offer = (sk: Uint8Array, name: string, amount: number) =>
+  sign(sk, KIND.OFFER, [["name", name], ["amount", String(amount)]], "");
+
+/** The server's owner lets one key claim a held-back name. */
+export const grant = (sk: Uint8Array, name: string, to: string) =>
+  sign(sk, KIND.GRANT, [["name", name], ["p", to]], "");
+
+/** The server's owner removes an offer from the board. */
+export const dismiss = (sk: Uint8Array, offerId: string) => sign(sk, KIND.DISMISS, [["e", offerId]], "");
 
 export const address = (name: string) => (name.includes("@") ? name : `${name}@${DOMAIN}`);
 

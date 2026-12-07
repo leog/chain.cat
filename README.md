@@ -42,6 +42,16 @@ Everything is a [Nostr](https://github.com/nostr-protocol/nips) event, signed by
 | 3411 | link | a hook holder | `e` root, `e` previous link, `hook` per next holder | the reply |
 | 3412 | lock | a hook holder | `e` root, `e` previous link | optional final note |
 
+Five more kinds are between a person and their home server and never part of a chain:
+
+| Kind | Name | Author | Tags | Content |
+|---|---|---|---|---|
+| 3420 | offer | anyone with a contact | `name`, `amount` in whole US dollars | empty |
+| 3421 | grant | the server's owner | `name`, `p` who may claim it | empty |
+| 3422 | dismiss | the server's owner | `e` the offer | empty |
+| 3430 | contact | anyone | optional `news` | an email address, never shown to others |
+| 3431 | backup | anyone | none | the key, encrypted with a password (NIP-49) |
+
 Rules a reader applies when rebuilding a chain (`fold` in `packages/core/src/chain.ts`):
 
 - Events with a bad id or signature are ignored.
@@ -59,6 +69,7 @@ Rules a reader applies when rebuilding a chain (`fold` in `packages/core/src/cha
 - It stores a link only if it extends the stored head, so a chain never forks there.
 - It refuses a chain opened to anyone who has not accepted the author's tug, and a second tug to the same person.
 - Names are unique and claimed once.
+- With `CHAIN_OWNER` set, names of four characters or fewer and a list of common words are held back. Anyone can make a public, non-binding offer for one, and it can be claimed only by the key the owner grants it to. Brand names cannot be claimed or bid on at all. The lists are in `packages/server/src/names.ts`.
 - A person can read only their own tugs, the chains they are in, and the names of the people in those chains. Requests are signed (NIP-98).
 
 | Route | What it does |
@@ -67,6 +78,9 @@ Rules a reader applies when rebuilding a chain (`fold` in `packages/core/src/cha
 | `GET /api/events` | Everything the signed-in person may read |
 | `GET /api/resolve?address=` | An address to a public key |
 | `GET /.well-known/nostr.json?name=` | Name lookup for other Nostr software (NIP-05) |
+| `GET /api/names?name=&pk=` | Whether a name is free, taken or held back, the public board of offers, and that key's own offers |
+| `GET /api/backup?name=` | The password-encrypted key saved for an address, for signing in on another device |
+| `GET /api/owner` | For the owner only: standing offers with emails, and who left an email |
 | `POST /api/inbound` | Incoming email from the mail provider's webhook |
 
 ## The email bridge
@@ -85,6 +99,7 @@ The bridge holds a key for each email address, derived from `CHAIN_SECRET`.
 | Variable | Purpose |
 |---|---|
 | `CHAIN_SECRET` | Derives email people's keys and reply addresses. Required in production. In development one is generated in `.data/`. |
+| `CHAIN_OWNER` | The name whose holder runs the server, for example `leog`. That name is never held back, and its holder grants names and dismisses offers. Without it nothing is held back. |
 | `CHAIN_INBOUND_TOKEN` | Bearer token for `POST /api/inbound`. Incoming email is off without it. |
 | `DATABASE_URL` | Postgres connection string. When set, events are stored there (one `events` table, created on first use) and `CHAIN_SECRET` is required. |
 | `CHAIN_DATA` | Folder for the event log when there is no `DATABASE_URL`. Defaults to `.data`. |
@@ -94,7 +109,9 @@ The bridge holds a key for each email address, derived from `CHAIN_SECRET`.
 - **A mail provider.** Outgoing email is printed to the server log, and nothing calls the inbound route. That needs the `chain.cat` domain and its DNS.
 - **Storage that scales.** With Postgres, every request loads and re-checks every event, and two links racing for the same head can both be stored (readers still agree on the winner). Fine for testing.
 - **Encryption.** Events are plain text and the server can read them.
-- **Key safety.** The browser keeps the secret key in local storage, with no recovery and no way to move it to another device.
+- **Payments.** Offers for names move no money. The owner takes payment by hand, then grants the name.
+- **Password reset.** A saved key is encrypted with the person's password, so signing in on another device works but a forgotten password cannot be reset. The encrypted key can be fetched by anyone who knows the address, and only the password protects it.
+- **Key safety.** The browser keeps the secret key in local storage in the clear.
 - **Live updates.** The app asks the server for news every three seconds.
 - **Server-rendered landing page.** The signed-out page is drawn in the browser, because the key lives there.
 - Adding people to an open chain, typed links (ask, decision), branches, follow-up chains in the interface, agents.

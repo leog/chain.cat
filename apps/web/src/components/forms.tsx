@@ -4,30 +4,27 @@ import {
   contacts,
   DOMAIN,
   type Event,
-  generateSecretKey,
-  getPublicKey,
   open,
-  profile,
   TUG_MAX,
   tug,
 } from "@chain/core";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useState } from "react";
-import { Logo, useHref } from "@/components/shared";
+import { useHref } from "@/components/shared";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
-import { type Me, publish, resolve, saveKey } from "@/lib/client";
+import { type Me, publish, resolve } from "@/lib/client";
 
 type Errors = Record<string, string | undefined>;
 const outside = (a: string) =>
   a.includes("@") && !a.toLowerCase().endsWith(`@${DOMAIN}`);
 
 /** Runs a submit handler, shows the errors it returns next to their fields, and focuses the first. */
-function useForm(
+export function useForm(
   run: (data: Record<string, string>) => Promise<Errors | undefined>,
 ) {
   const [errors, setErrors] = useState<Errors>({});
@@ -54,7 +51,7 @@ function useForm(
   return { errors, busy, onSubmit };
 }
 
-function Field({
+export function Field({
   name,
   label,
   error,
@@ -81,79 +78,25 @@ function Field({
   );
 }
 
-const field = (name: string, errors: Errors) => ({
+export const field = (name: string, errors: Errors) => ({
   id: name,
   name,
   "aria-invalid": errors[name] ? (true as const) : undefined,
   "aria-describedby": errors[name] ? `${name}-error` : undefined,
 });
 
-function Submit({ busy, children }: { busy: boolean; children: ReactNode }) {
+export function Submit({
+  busy,
+  children,
+}: {
+  busy: boolean;
+  children: ReactNode;
+}) {
   return (
     <Button type="submit" disabled={busy} className="self-start">
       {busy && <Spinner />}
       {children}
     </Button>
-  );
-}
-
-export function Welcome({
-  as,
-  onDone,
-}: {
-  as: string | null;
-  onDone(me: Me): void;
-}) {
-  const { errors, busy, onSubmit } = useForm(async ({ name }) => {
-    const wanted = (name ?? "")
-      .toLowerCase()
-      .replace(new RegExp(`@${DOMAIN}$`), "");
-    if (!wanted) return { name: "Pick a name." };
-    const sk = generateSecretKey();
-    try {
-      await publish(profile(sk, wanted));
-    } catch (err) {
-      return { name: (err as Error).message };
-    }
-    saveKey(as, sk);
-    onDone({ sk, pk: getPublicKey(sk) });
-  });
-
-  return (
-    <main id="main" className="flex min-h-dvh items-center justify-center p-4">
-      <form onSubmit={onSubmit} className="flex w-full max-w-sm flex-col gap-6">
-        <div className="flex flex-col gap-3">
-          <Logo className="size-8" />
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Pick your address
-          </h1>
-          <p className="text-pretty text-muted-foreground">
-            <span translate="no">Chain</span> sits between email and chat. Every
-            conversation is a chain, and it is always clear whose turn it is.
-          </p>
-        </div>
-        <Field name="name" label="Address" error={errors.name}>
-          <div className="flex items-center gap-2">
-            <Input
-              {...field("name", errors)}
-              autoFocus
-              autoComplete="username"
-              autoCapitalize="none"
-              spellCheck={false}
-              placeholder="ada…"
-            />
-            <span translate="no" className="font-mono text-muted-foreground">
-              @{DOMAIN}
-            </span>
-          </div>
-        </Field>
-        <Submit busy={busy}>Create address</Submit>
-        <p className="text-pretty text-xs text-muted-foreground">
-          Your key is created and kept in this browser only. There is no
-          password and no way to recover it yet.
-        </p>
-      </form>
-    </main>
   );
 }
 

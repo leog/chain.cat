@@ -109,8 +109,8 @@ export function Landing() {
           <div className="flex flex-col gap-2">
             <h2 className="font-medium">Where it stands</h2>
             <p className="text-pretty text-muted-foreground">
-              An early experiment. Nothing is for sale. The app and the protocol
-              work, and email delivery is not switched on yet.
+              An early experiment. Ordinary addresses are free, and offers for
+              short ones fund it. Email delivery is not switched on yet.
             </p>
           </div>
         </section>

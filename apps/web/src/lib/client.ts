@@ -1,5 +1,6 @@
 import {
   type Event,
+  generateSecretKey,
   getPublicKey,
   keyFromHex,
   keyToHex,
@@ -22,6 +23,16 @@ export function loadKey(as: string | null): Me | null {
 
 export const saveKey = (as: string | null, sk: Uint8Array) =>
   localStorage.setItem(slot(as), keyToHex(sk));
+
+/** The key a visitor uses before they have an address: for offers, and then for the address itself. */
+export function pendingKey(as: string | null): Me {
+  const at = `chain.pending${as ? `.${as}` : ""}`;
+  const hex = localStorage.getItem(at);
+  const sk =
+    hex && /^[0-9a-f]{64}$/.test(hex) ? keyFromHex(hex) : generateSecretKey();
+  localStorage.setItem(at, keyToHex(sk));
+  return { sk, pk: getPublicKey(sk) };
+}
 
 async function call(
   method: "GET" | "POST",
@@ -55,3 +66,29 @@ export const resolve = (me: Me, address: string): Promise<string> =>
   call("GET", `/api/resolve?address=${encodeURIComponent(address)}`, me).then(
     (d) => d.pubkey,
   );
+
+export type NamesView = {
+  name?: {
+    name: string;
+    status: "invalid" | "reserved" | "taken" | "held" | "free";
+    top: number;
+    granted: boolean;
+  };
+  board: { name: string; top: number; offers: number }[];
+  mine: { name: string; amount: number; top: number; granted: boolean }[];
+  email?: string;
+  min: number;
+};
+export const namesView = (name: string, pk: string): Promise<NamesView> =>
+  call("GET", `/api/names?name=${encodeURIComponent(name)}&pk=${pk}`);
+export const fetchBackup = (name: string): Promise<string> =>
+  call("GET", `/api/backup?name=${encodeURIComponent(name)}`).then(
+    (d) => d.backup,
+  );
+
+export type OwnerDesk = {
+  offers: (Event & { email?: string })[];
+  people: { name: string; email?: string; news: boolean }[];
+};
+export const ownerDesk = (me: Me): Promise<OwnerDesk> =>
+  call("GET", "/api/owner", me);

@@ -19,6 +19,7 @@ const cache = globalThis as {
 const options = (secret: string) => ({
   secret,
   inboundToken: process.env.CHAIN_INBOUND_TOKEN,
+  owner: process.env.CHAIN_OWNER,
   // No mail provider yet: outgoing email is printed to the server log.
   send: (mail: unknown) => console.log("[chain] email out\n", mail),
 });

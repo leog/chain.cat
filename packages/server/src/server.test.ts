@@ -12,6 +12,12 @@ import {
   link,
   open,
   profile,
+  backup,
+  contact,
+  dismiss,
+  restore,
+  grant,
+  offer,
   token,
   type Event,
 } from "@chain/core";
@@ -19,9 +25,9 @@ import { createServer, type Mail } from "./server.ts";
 
 const ORIGIN = "http://chain.test";
 
-function setup() {
+function setup(owner?: string) {
   const outbox: Mail[] = [];
-  const server = createServer({ events: [], secret: "test secret", send: (m) => void outbox.push(m) });
+  const server = createServer({ events: [], secret: "test secret", send: (m) => void outbox.push(m), owner });
   const person = (name: string) => {
     const sk = generateSecretKey();
     assert.equal(server.publish(profile(sk, name)), undefined);
@@ -113,4 +119,59 @@ test("a stranger's email is a tug, and the message appears once accepted", async
   assert.equal(c.links[0]!.content, "Loved it. Coffee?");
   assert.equal(server.receive({ ...mail, subject: "Thursday?", text: "10am?", verified: true }), "opened");
   assert.ok(fold(await mine(leo), c.id));
+});
+
+test("short names are held back until the owner grants an offer", async () => {
+  const { person, post, get } = setup("leog");
+  const leog = person("leog"); // the owner's own name is never held back
+  const [ana, eve] = [generateSecretKey(), generateSecretKey()];
+  const pk = getPublicKey(ana);
+
+  assert.equal(await post(profile(ana, "ana")), 403); // four characters or fewer
+  assert.equal(await post(profile(ana, "music")), 403); // a common word
+  assert.equal(await post(profile(generateSecretKey(), "nike")), 400); // brands are not for anyone
+  assert.equal((await get("/api/names?name=ana")).name.status, "held");
+  assert.equal((await get("/api/names?name=anabel")).name.status, "free");
+
+  assert.equal(await post(offer(ana, "ana", 50)), 403); // no email on file yet
+  assert.equal(await post(contact(ana, "not an email")), 400);
+  assert.equal(await post(contact(ana, "ana@example.com", true)), 200);
+  assert.equal(await post(offer(ana, "ana", 5)), 400); // below the minimum
+  assert.equal(await post(offer(ana, "anabel", 50)), 400); // free names take no offers
+  assert.equal(await post(offer(ana, "ana", 50)), 200);
+  assert.equal(await post(contact(eve, "eve@example.com")), 200);
+  const junk = offer(eve, "ana", 99999);
+  assert.equal(await post(junk), 200);
+
+  assert.equal((await get("/api/owner", ana)).status, 403);
+  const desk = await get("/api/owner", leog.sk);
+  assert.deepEqual(desk.offers.map((o: { email: string }) => o.email).sort(), ["ana@example.com", "eve@example.com"]);
+  assert.deepEqual(desk.people, [{ name: "leog", news: false }]);
+
+  assert.equal(await post(dismiss(ana, junk.id)), 403); // only the owner
+  assert.equal(await post(dismiss(leog.sk, junk.id)), 200);
+  const board = await get(`/api/names?name=ana&pk=${pk}`);
+  assert.deepEqual(board.board, [{ name: "ana", top: 50, offers: 1 }]);
+  assert.deepEqual(board.mine, [{ name: "ana", amount: 50, top: 50, granted: false }]);
+
+  assert.equal(await post(grant(ana, "ana", pk)), 403); // only the owner
+  assert.equal(await post(grant(leog.sk, "ana", pk)), 200);
+  assert.equal((await get(`/api/names?name=ana&pk=${pk}`)).name.granted, true);
+  assert.equal((await get("/api/names?name=ana")).name.status, "taken"); // to everyone else
+  assert.equal(await post(profile(eve, "ana")), 403);
+  assert.equal(await post(profile(ana, "ana")), 200);
+  assert.equal((await get("/.well-known/nostr.json?name=ana")).names.ana, pk);
+  assert.deepEqual((await get("/api/owner", leog.sk)).people[1], { name: "ana", email: "ana@example.com", news: true });
+});
+
+test("a key saved with a password comes back on another device", async () => {
+  const { post, get } = setup();
+  const sk = generateSecretKey();
+  assert.equal(await post(profile(sk, "grace")), 200);
+  assert.equal((await get("/api/backup?name=grace")).status, 404);
+  assert.equal(await post(backup(sk, "correct horse battery")), 200);
+
+  const { backup: saved } = await get("/api/backup?name=grace@chain.cat");
+  assert.deepEqual(restore(saved, "correct horse battery"), sk);
+  assert.throws(() => restore(saved, "wrong password"));
 });

@@ -20,12 +20,21 @@ import {
   useState,
 } from "react";
 import { ChainView } from "@/components/chain-view";
-import { NewChain, NewTug, Welcome } from "@/components/forms";
+import { NewChain, NewTug } from "@/components/forms";
 import { Landing } from "@/components/landing";
+import { Owner } from "@/components/owner";
 import { Logo, useHref } from "@/components/shared";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { fetchEvents, loadKey, type Me, publish } from "@/lib/client";
+import { SignIn, Welcome } from "@/components/welcome";
+import {
+  fetchEvents,
+  loadKey,
+  type Me,
+  type OwnerDesk,
+  ownerDesk,
+  publish,
+} from "@/lib/client";
 import { cn } from "@/lib/utils";
 
 export function ChainApp() {
@@ -37,8 +46,11 @@ export function ChainApp() {
   if (me === undefined)
     return <p className="p-4 text-muted-foreground">Loading…</p>;
   if (me === null)
-    return params.has("join") ? (
-      <Welcome as={as} onDone={setMe} />
+    return params.get("join") === "in" ? (
+      <SignIn as={as} onDone={setMe} />
+    ) : params.has("join") ? (
+      // Keyed by name so a link from the offers board starts the form over with that name.
+      <Welcome key={params.get("name")} as={as} onDone={setMe} />
     ) : (
       <Landing />
     );
@@ -68,6 +80,19 @@ function Mailbox({ me }: { me: Me }) {
     const timer = setInterval(() => !document.hidden && refresh(), 3000);
     return () => clearInterval(timer);
   }, [refresh]);
+
+  // Only the server's owner gets an answer here; for everyone else it stays empty.
+  const [desk, setDesk] = useState<OwnerDesk>();
+  const loadDesk = useCallback(
+    () =>
+      ownerDesk(me)
+        .then(setDesk)
+        .catch(() => {}),
+    [me],
+  );
+  useEffect(() => {
+    loadDesk();
+  }, [loadDesk]);
 
   const who = useMemo(() => names(events ?? []), [events]);
   const label = useCallback(
@@ -147,6 +172,18 @@ function Mailbox({ me }: { me: Me }) {
             </Link>
           </div>
 
+          {desk && (
+            <Link
+              href={href({ new: "owner" })}
+              className="flex justify-between rounded-md px-2 py-1.5 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              Name offers
+              <span className="tabular-nums text-muted-foreground">
+                {desk.offers.length}
+              </span>
+            </Link>
+          )}
+
           {!events ? (
             <p className="px-2 text-muted-foreground">Loading…</p>
           ) : (
@@ -223,6 +260,8 @@ function Mailbox({ me }: { me: Me }) {
               <NewChain me={me} events={events ?? []} onDone={refresh} />
             ) : view === "tug" ? (
               <NewTug me={me} />
+            ) : view === "owner" && desk ? (
+              <Owner me={me} desk={desk} onDone={loadDesk} />
             ) : chain ? (
               <ChainView
                 key={chain.id}
