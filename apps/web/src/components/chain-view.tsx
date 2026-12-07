@@ -15,6 +15,8 @@ type Props = {
   chain: Chain;
   me: Me;
   label(pk: string): string;
+  /** Keys that are agents: they are not handed the hook unless someone ticks them. */
+  bots: Set<string>;
   onDone(): Promise<void>;
 };
 
@@ -23,7 +25,7 @@ const when = new Intl.DateTimeFormat(undefined, {
   timeStyle: "short",
 });
 
-export function ChainView({ chain, me, label, onDone }: Props) {
+export function ChainView({ chain, me, label, bots, onDone }: Props) {
   const myTurn = chain.hook.includes(me.pk);
   return (
     <article className="flex flex-col gap-6">
@@ -94,6 +96,7 @@ export function ChainView({ chain, me, label, onDone }: Props) {
           chain={chain}
           me={me}
           label={label}
+          bots={bots}
           onDone={onDone}
         />
       ) : (
@@ -105,7 +108,12 @@ export function ChainView({ chain, me, label, onDone }: Props) {
   );
 }
 
-function Composer({ chain, me, label, onDone }: Props) {
+function Composer({ chain, me, label, bots, onDone }: Props) {
+  // Ticked to begin with: the other people. An agent acts the moment it holds the hook, so it
+  // is ticked by hand, unless nobody else is in the chain.
+  const others = chain.participants.filter((p) => p !== me.pk);
+  const people = others.filter((p) => !bots.has(p));
+  const next = people.length ? people : others;
   const form = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState<"link" | "lock">();
   const [confirming, setConfirming] = useState(false);
@@ -177,7 +185,7 @@ function Composer({ chain, me, label, onDone }: Props) {
         </legend>
         {chain.participants.map((p) => (
           <Label key={p} className="font-normal">
-            <Checkbox name="hook" value={p} defaultChecked={p !== me.pk} />
+            <Checkbox name="hook" value={p} defaultChecked={next.includes(p)} />
             <span translate="no" className="truncate font-mono text-xs">
               {label(p)}
             </span>

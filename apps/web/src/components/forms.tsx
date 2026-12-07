@@ -1,6 +1,6 @@
 "use client";
 
-import { contacts, DOMAIN, type Event, open, TUG_MAX, tug } from "@chain/core";
+import { agents, contacts, DOMAIN, type Event, open, TUG_MAX, tug } from "@chain/core";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useState } from "react";
@@ -136,7 +136,11 @@ export function NewChain({
     }
     if (!people.length) return { to: "Add someone other than yourself." };
 
-    const first = open(me.sk, { title, to: people, text });
+    // An agent acts the moment it holds the hook, so it gets it only when someone passes it
+    // on purpose. A chain with nobody but agents is the exception.
+    const bots = agents(events);
+    const humans = people.filter((p) => !bots.has(p));
+    const first = open(me.sk, { title, to: people, text, hook: humans.length ? humans : undefined });
     await publish(first);
     await onDone();
     router.push(href({ c: first.id }));

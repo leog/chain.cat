@@ -327,6 +327,7 @@ function Mailbox({ me }: { me: Me }) {
                 chain={chain}
                 me={me}
                 label={label}
+                bots={bots}
                 onDone={refresh}
               />
             ) : (
