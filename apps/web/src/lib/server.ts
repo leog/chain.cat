@@ -37,7 +37,7 @@ const options = (secret: string, pending: Promise<unknown>[] = []) => ({
 
 /** Account mail goes out through Resend once RESEND_API_KEY is set. In development it is printed. */
 function mailer(pending: Promise<unknown>[]) {
-  const key = process.env.RESEND_API_KEY;
+  const key = process.env.RESEND_API_KEY?.trim();
   if (!key)
     return live
       ? undefined
@@ -59,10 +59,10 @@ function mailer(pending: Promise<unknown>[]) {
         }),
       }).then(
         // 409 means a different mail already used this `once`: the cap on repeats, working.
-        (res) =>
+        async (res) =>
           res.ok ||
           res.status === 409 ||
-          console.error("[chain] mail failed", res.status),
+          console.error("[chain] mail failed", res.status, await res.text()),
         (err) => console.error("[chain] mail failed", err),
       ),
     );
