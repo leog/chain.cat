@@ -141,6 +141,8 @@ test("short names are held back until the owner grants an offer", async () => {
   assert.equal(await post(profile(ana, "ana")), 403); // four characters or fewer
   assert.equal(await post(profile(ana, "music")), 403); // a common word
   assert.equal(await post(profile(generateSecretKey(), "nike")), 400); // brands are not for anyone
+  const padded = finalizeEvent({ kind: 0, tags: [], content: '{"name": "anabel"}', created_at: Math.floor(Date.now() / 1000) }, generateSecretKey());
+  assert.equal(await post(padded), 400); // one spelling per name
   assert.equal(await post(profile(generateSecretKey(), "hostmaster")), 400); // nor the mailboxes that prove domain control
   assert.equal(await post({ ...contact(ana, "ana@example.com"), created_at: 1e15 }), 400); // bad signature
   const dated = finalizeEvent({ kind: 3430, tags: [], content: "ana@example.com", created_at: 1e12 }, ana);

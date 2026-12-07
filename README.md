@@ -69,7 +69,7 @@ Rules a reader applies when rebuilding a chain (`fold` in `packages/core/src/cha
 
 - It stores a link only if it extends the stored head, so a chain never forks there.
 - It refuses a chain opened to anyone who has not accepted the author's tug, and a second tug to the same person.
-- Names are unique and claimed once.
+- Names are unique and claimed once. An event is at most 32 KB, dated within ten minutes of now, and one key can leave at most 20 emails and 20 saved keys.
 - With `CHAIN_OWNER` set, names of four characters or fewer and a list of common words are held back. Anyone can make a public, non-binding offer for one, and it can be claimed only by the key the owner grants it to. Brand names cannot be claimed or bid on at all. The lists are in `packages/server/src/names.ts`.
 - A person can read only their own tugs, the chains they are in, and the names of the people in those chains. Requests are signed (NIP-98).
 
@@ -104,13 +104,13 @@ The bridge holds a key for each email address, derived from `CHAIN_SECRET`.
 | `CHAIN_OWNER` | The name whose holder runs the server, for example `leog`. That name is never held back, and its holder grants names and dismisses offers. Without it nothing is held back. |
 | `CHAIN_INBOUND_TOKEN` | Bearer token for `POST /api/inbound`. Incoming email is off without it. |
 | `RESEND_API_KEY` | Sends account mail through [Resend](https://resend.com): the link that confirms an email, and the link to sign in on another device. Without it no email is ever confirmed. Needs `chain.cat` verified there as a sending domain. |
-| `DATABASE_URL` | Postgres connection string. When set, events are stored there (one `events` table, created on first use) and `CHAIN_SECRET` is required. |
+| `DATABASE_URL` | Postgres connection string. When set, events are stored there (one `events` table, created on first use) and `CHAIN_SECRET` is required. Anything that is not the Vercel production deployment uses `events_dev` instead. |
 | `CHAIN_DATA` | Folder for the event log when there is no `DATABASE_URL`. Defaults to `.data`. |
 
 ## Not built yet
 
 - **Mail for chains.** Account mail (confirming an email, sign-in links) goes out once `RESEND_API_KEY` is set. Chain notifications to outside email addresses are still only noted in the server log, and nothing calls the inbound route. Delivering them needs a cap per sender and a way to opt out first, or the site is an open relay.
-- **Storage that scales.** With Postgres, every request loads and re-checks every event, and two links racing for the same head can both be stored (readers still agree on the winner). Fine for testing.
+- **Storage that scales.** A running instance keeps the events it has read and asks Postgres only for new ones, but a fresh instance still reads everything, and two links racing for the same head can both be stored (readers still agree on the winner). Names are safe from that race: a unique index keeps one holder per name.
 - **Encryption.** Events are plain text and the server can read them.
 - **Payments.** Offers for names move no money. The owner takes payment by hand, then grants the name.
 - **Password reset.** A saved key is encrypted with the person's password, so signing in on another device works but a forgotten password cannot be reset. For a person without a confirmed email, the encrypted key can be fetched by anyone who knows the address, and only the password protects it.

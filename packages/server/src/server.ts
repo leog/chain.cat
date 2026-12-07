@@ -11,7 +11,8 @@ export type { Mail };
 /** Mail about an account. The same `once` with the same mail must go out only once. */
 export type AccountMail = Mail & { once: string };
 
-const MAX_BODY = 200_000;
+const MAX_BODY = 32_000; // one event as JSON: room for a long message, not for a flood
+const SAVES_EACH = 20; // emails and saved keys one key may leave, so it cannot fill the store alone
 const CLOCK_SLACK = 600; // seconds an event's date may be off from the server's
 
 export function createServer(o: {
@@ -76,6 +77,8 @@ export function createServer(o: {
         const known = names(all);
         const name = names([e]).get(me);
         if (!name) return "invalid: a profile needs a name";
+        // One spelling per name, so storage can refuse a second claim by comparing text.
+        if (e.content !== JSON.stringify({ name })) return "invalid: a profile holds a name and nothing else";
         if (known.has(me)) return "invalid: this key already has a name";
         if ([...known.values()].includes(name)) return "invalid: that name is taken";
         if (name.includes("@"))
@@ -86,9 +89,13 @@ export function createServer(o: {
           : undefined;
       }
       case KIND.CONTACT:
+      case KIND.BACKUP: {
+        if (all.filter((x) => x.kind === e.kind && x.pubkey === me).length >= SAVES_EACH)
+          return "restricted: that is enough changes from one key";
+        if (e.kind === KIND.BACKUP)
+          return /^ncryptsec1[a-z0-9]{50,400}$/.test(e.content) ? undefined : "invalid: not an encrypted key";
         return EMAIL.test(e.content) && e.content.length <= 254 ? undefined : "invalid: that is not an email address";
-      case KIND.BACKUP:
-        return /^ncryptsec1[a-z0-9]{50,400}$/.test(e.content) ? undefined : "invalid: not an encrypted key";
+      }
       case KIND.OFFER: {
         const name = values(e, "name")[0] ?? "";
         const amount = Number(values(e, "amount")[0]);
@@ -126,6 +133,7 @@ export function createServer(o: {
         return k && values(k, "p")[0] === me ? undefined : "invalid: no tug to accept";
       }
       case KIND.OPEN: {
+        if (!names(all).has(me)) return "restricted: set a name before opening a chain";
         const c = fold([...all, e], e.id);
         if (!c) return "invalid: the hook must go to at least one participant";
         const known = contacts(all, me);
@@ -210,7 +218,9 @@ export function createServer(o: {
     try {
       switch (`${req.method} ${url.pathname}`) {
         case "POST /api/events": {
-          const e = await body(req);
+          // Only the signed fields are kept: anything else in the JSON would be stored unverified.
+          const { id, pubkey, created_at, kind, tags, content, sig } = (await body(req)) ?? {};
+          const e = { id, pubkey, created_at, kind, tags, content, sig } as Event;
           const refused = publish(e);
           if (refused) return fail(refused.startsWith("restricted") ? 403 : 400, refused);
           if (e.kind === KIND.CONTACT) askToConfirm(e, site(url));
