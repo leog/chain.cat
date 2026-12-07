@@ -10,19 +10,38 @@ Home: `chain.cat`. People are addressed as `name@chain.cat`.
 - **The ball.** Every open chain says whose turn it is. Only someone holding the ball can add the next link, and they say who gets it next.
 - **Closing.** A chain ends. Once closed it takes no more links, and a follow-up is a new chain that points back at it.
 
+## What is here
+
+| Path | What it is |
+|---|---|
+| `packages/core` | The protocol, the home-server rules and the email bridge. No framework. |
+| `apps/web` | The web app: Next.js 16, shadcn/ui, Geist. It also hosts the server's HTTP API. |
+
+```bash
+bun install
+bun run dev        # web app on http://localhost:3000
+bun run test       # core tests
+bun run typecheck
+```
+
+Needs Node 22.18 or later and Bun.
+
+To try it alone, open two tabs as two people: `/?as=ana` and `/?as=leo`. Each `as` value keeps its own key in the browser.
+
 ## Protocol v0
 
-Everything is a [Nostr](https://github.com/nostr-protocol/nips) event, so any Nostr relay can store and forward it.
+Everything is a [Nostr](https://github.com/nostr-protocol/nips) event, signed by its author.
 
 | Kind | Name | Author | Tags | Content |
 |---|---|---|---|---|
+| 0 | profile | anyone | none | `{"name": "ada"}`, claimed once |
 | 3400 | knock | stranger | `p` recipient | the request, 280 characters at most |
 | 3401 | accept | recipient | `e` the knock, `p` its author | empty |
 | 3410 | open | anyone | `title`, `p` per invitee, `ball` per holder, optional `follows` | first message |
 | 3411 | link | a ball holder | `e` root, `e` previous link, `ball` per next holder | the reply |
 | 3412 | close | a ball holder | `e` root, `e` previous link | optional closing note |
 
-Rules a reader applies when rebuilding a chain (`fold` in `src/chain.ts`):
+Rules a reader applies when rebuilding a chain (`fold` in `packages/core/src/chain.ts`):
 
 - Events with a bad id or signature are ignored.
 - Order comes from each link pointing at the previous one, never from timestamps or arrival order.
@@ -32,22 +51,50 @@ Rules a reader applies when rebuilding a chain (`fold` in `src/chain.ts`):
 - Nothing counts after a close.
 - A chain opened by someone you have not exchanged a knock and accept with does not exist for you.
 
-## Run
+## The home server
 
-```bash
-bun install
-bun run test
-bun run typecheck
-```
+`packages/core/src/server.ts` stores events and is the authority the protocol alone cannot be:
 
-Needs Node 22.18 or later, which runs TypeScript directly.
+- It stores a link only if it extends the stored head, so a chain never forks there.
+- It refuses a chain opened to anyone who has not accepted the author's knock, and a second knock to the same person.
+- Names are unique and claimed once.
+- A person can read only their own knocks, the chains they are in, and the names of the people in those chains. Requests are signed (NIP-98).
+
+| Route | What it does |
+|---|---|
+| `POST /api/events` | Store a signed event, if the rules allow it |
+| `GET /api/events` | Everything the signed-in person may read |
+| `GET /api/resolve?address=` | An address to a public key |
+| `GET /.well-known/nostr.json?name=` | Name lookup for other Nostr software (NIP-05) |
+| `POST /api/inbound` | Incoming email from the mail provider's webhook |
+
+## The email bridge
+
+`packages/core/src/bridge.ts` lets a plain email address take part in a chain.
+
+- **Out.** An email person gets an email when the ball reaches them, containing every link since their last one, and another when the chain closes.
+- **In, as a reply.** Each of those emails has its own reply address. Replying adds a link and passes the ball to everyone else. The address is tied to the chain and the recipient, so nobody else can use it.
+- **In, as a new email.** Mail to `name@chain.cat` from a stranger becomes a knock, and the full message appears as a chain once it is accepted. Mail from someone already accepted opens a chain directly.
+- Chain people need no knock to write to an email address.
+
+The bridge holds a key for each email address, derived from `CHAIN_SECRET`.
+
+## Configuration
+
+| Variable | Purpose |
+|---|---|
+| `CHAIN_SECRET` | Derives email people's keys and reply addresses. Required in production. In development one is generated in `.data/`. |
+| `CHAIN_INBOUND_TOKEN` | Bearer token for `POST /api/inbound`. Incoming email is off without it. |
+| `CHAIN_DATA` | Folder for the event log. Defaults to `.data`. |
 
 ## Not built yet
 
-- Talking to a relay. The core only builds, signs and rebuilds events in memory.
-- Encryption. Events are plain text, so do not publish real conversations to public relays.
-- An authority on forks. Until a home relay refuses a second link at one position, a ball holder who signs two links can change which one wins.
-- Adding people to an open chain, typed links (ask, decision), branches, agents, the email bridge.
+- **A mail provider.** Outgoing email is printed to the server log, and nothing calls the inbound route. That needs the `chain.cat` domain and its DNS.
+- **Deployable storage.** Events live in one local file. Hosting on Vercel needs Postgres.
+- **Encryption.** Events are plain text and the server can read them.
+- **Key safety.** The browser keeps the secret key in local storage, with no recovery and no way to move it to another device.
+- **Live updates.** The app asks the server for news every three seconds.
+- Adding people to an open chain, typed links (ask, decision), branches, follow-up chains in the interface, agents.
 
 ## License
 

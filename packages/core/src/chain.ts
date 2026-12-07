@@ -1,10 +1,20 @@
 // Chain protocol v0: knocks, the ball, closing. Every event is a signed Nostr event (NIP-01).
-import { finalizeEvent, getPublicKey, validateEvent, verifyEvent, type Event } from "nostr-tools/pure";
+import { getToken } from "nostr-tools/nip98";
+import {
+  finalizeEvent,
+  generateSecretKey,
+  getPublicKey,
+  validateEvent,
+  verifyEvent,
+  type Event,
+} from "nostr-tools/pure";
 
 export type { Event };
+export { generateSecretKey, getPublicKey };
 
-// Unallocated in the NIPs kind table as of 2026-12-06.
-export const KIND = { KNOCK: 3400, ACCEPT: 3401, OPEN: 3410, LINK: 3411, CLOSE: 3412 } as const;
+export const DOMAIN = "chain.cat";
+// 0 is the standard Nostr profile. The rest are unallocated in the NIPs kind table as of 2026-12-06.
+export const KIND = { PROFILE: 0, KNOCK: 3400, ACCEPT: 3401, OPEN: 3410, LINK: 3411, CLOSE: 3412 } as const;
 export const KNOCK_MAX = 280;
 
 export type Chain = {
@@ -19,15 +29,16 @@ export type Chain = {
   forks: Event[]; // valid links that lost the race for a position
 };
 
-const values = (e: Event, name: string) => e.tags.filter((t) => t[0] === name && t[1]).map((t) => t[1]!);
-const marked = (e: Event, marker: string) => e.tags.find((t) => t[0] === "e" && t[3] === marker)?.[1];
+export const values = (e: Event, name: string) =>
+  e.tags.filter((t) => t[0] === name && t[1]).map((t) => t[1]!);
+export const marked = (e: Event, marker: string) =>
+  e.tags.find((t) => t[0] === "e" && t[3] === marker)?.[1];
 const uniq = (xs: string[]) => [...new Set(xs)];
 const isKnock = (e: Event) => e.kind === KIND.KNOCK && e.content.length <= KNOCK_MAX;
 
-// Trust boundary: drop malformed events, bad ids, bad signatures and duplicates.
-const clean = (events: Event[]) => [
-  ...new Map(events.filter((e) => validateEvent(e) && verifyEvent(e)).map((e) => [e.id, e])).values(),
-];
+/** Trust boundary: is this a well-formed event with a matching id and signature? */
+export const valid = (e: Event) => validateEvent(e) && verifyEvent(e);
+const clean = (events: Event[]) => [...new Map(events.filter(valid).map((e) => [e.id, e])).values()];
 
 const sign = (sk: Uint8Array, kind: number, tags: string[][], content: string) =>
   finalizeEvent({ kind, tags, content, created_at: Math.floor(Date.now() / 1000) }, sk);
@@ -35,6 +46,33 @@ const position = (c: Chain) => [
   ["e", c.id, "", "root"],
   ["e", c.head, "", "reply"],
 ];
+
+export const keyToHex = (sk: Uint8Array) => Array.from(sk, (b) => b.toString(16).padStart(2, "0")).join("");
+export const keyFromHex = (hex: string) =>
+  Uint8Array.from(hex.match(/../g) ?? [], (h) => Number.parseInt(h, 16));
+
+/** An `Authorization` header value proving who is asking (NIP-98). */
+export const token = (sk: Uint8Array, url: string, method: string) =>
+  getToken(url, method, (e) => finalizeEvent(e, sk), true);
+
+/** Claim a name. People are `name@chain.cat`; a name with an "@" is an email person. */
+export const profile = (sk: Uint8Array, name: string) =>
+  sign(sk, KIND.PROFILE, [], JSON.stringify({ name }));
+
+export const address = (name: string) => (name.includes("@") ? name : `${name}@${DOMAIN}`);
+
+/** pubkey → name, from the first profile each key published. */
+export function names(events: Event[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const e of clean(events)) {
+    if (e.kind !== KIND.PROFILE || out.has(e.pubkey)) continue;
+    try {
+      const name = JSON.parse(e.content)?.name;
+      if (typeof name === "string" && name) out.set(e.pubkey, name);
+    } catch {}
+  }
+  return out;
+}
 
 /** A stranger's one short request to talk. */
 export function knock(sk: Uint8Array, to: string, text: string) {
