@@ -137,6 +137,9 @@ export function Landing() {
           {DOMAIN}
         </span>
         <nav aria-label="More" className="flex items-center gap-4">
+          <Link href="/terms" className="underline-offset-4 hover:underline">
+            Terms and privacy
+          </Link>
           <a
             href="https://github.com/leog/chain.cat"
             className="underline-offset-4 hover:underline"

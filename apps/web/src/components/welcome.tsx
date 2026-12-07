@@ -260,6 +260,13 @@ export function Welcome({ as, onDone }: Props) {
             Offers are public and not binding. Nothing is charged here.
           </p>
         )}
+        <p className="text-pretty text-xs text-muted-foreground">
+          Chain is an experiment. Going on means you accept the{" "}
+          <Link href="/terms" className="underline underline-offset-4">
+            terms and privacy
+          </Link>
+          .
+        </p>
         <p className="text-xs text-muted-foreground">
           Already have an address?{" "}
           <Link
