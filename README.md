@@ -42,7 +42,7 @@ Everything is a [Nostr](https://github.com/nostr-protocol/nips) event, signed by
 | 3411 | link | a hook holder | `e` root, `e` previous link, `hook` per next holder | the reply |
 | 3412 | lock | a hook holder | `e` root, `e` previous link | optional final note |
 
-Six more kinds are between a person and their home server and never part of a chain:
+Seven more kinds are between a person and their home server and never part of a chain:
 
 | Kind | Name | Author | Tags | Content |
 |---|---|---|---|---|
@@ -52,6 +52,7 @@ Six more kinds are between a person and their home server and never part of a ch
 | 3430 | contact | anyone | optional `news` | an email address, never shown to others |
 | 3431 | backup | anyone | none | the key, encrypted with a password (NIP-49) |
 | 3432 | confirmed | the server itself | `p` whose email it is | the email address that person proved they read |
+| 3433 | stopped | the server itself | none | an outside email address that asked for no more mail |
 
 Rules a reader applies when rebuilding a chain (`fold` in `packages/core/src/chain.ts`):
 
@@ -81,6 +82,8 @@ Rules a reader applies when rebuilding a chain (`fold` in `packages/core/src/cha
 | `GET /.well-known/nostr.json?name=` | Name lookup for other Nostr software (NIP-05) |
 | `GET /api/names?name=` | Whether a name is free, taken or held back and the public board of offers. Signed, it adds the caller's own offers and email |
 | `POST /api/confirm` | Confirms an email address, with the token from the link mailed to it |
+| `POST /api/allow` | An outside address lets one person write to it, with the token from its invitation |
+| `POST /api/stop` | An outside address stops all mail from this server, with the token at the foot of any mail |
 | `GET /api/backup?name=&t=` | The password-encrypted key saved for an address, for signing in on another device. Once its owner has a confirmed email, this mails them a link instead, and only the link's `t` releases the key |
 | `GET /api/owner` | For the owner only: standing offers with emails, and who left an email |
 | `POST /api/inbound` | Incoming email from the mail provider's webhook |
@@ -90,9 +93,10 @@ Rules a reader applies when rebuilding a chain (`fold` in `packages/core/src/cha
 `packages/server/src/bridge.ts` lets a plain email address take part in a chain.
 
 - **Out.** An email person gets an email when the hook reaches them, containing every link since their last one, and another when the chain is locked.
-- **In, as a reply.** Each of those emails has its own reply address. Replying adds a link and passes the hook to everyone else. The address is tied to the chain and the recipient, so nobody else can use it.
+- **In, as a reply.** Each of those emails has its own reply address. Replying adds a link and passes the hook to everyone else. The address is tied to the chain and the recipient, and the mail provider must vouch for the sender, so nobody else can use it.
 - **In, as a new email.** Mail to `name@chain.cat` from a stranger becomes a tug, and the full message appears as a chain once it is accepted. Mail from someone already accepted opens a chain directly.
-- Chain people need no tug to write to an email address.
+- **Asking first.** A tug to an outside address reaches it as one plain invitation from Chain that carries nothing the sender wrote. Only if its owner allows it do that person's chains arrive as email. Every mail ends with a link that stops all mail to that address, from anyone, for good.
+- **Rations.** A person can invite five outside addresses a day and send thirty links a day into chains that go out as email. With account mail on, they need a confirmed email of their own first.
 
 The bridge holds a key for each email address, derived from `CHAIN_SECRET`.
 
@@ -103,13 +107,13 @@ The bridge holds a key for each email address, derived from `CHAIN_SECRET`.
 | `CHAIN_SECRET` | Derives email people's keys and reply addresses. Required in production. In development one is generated in `.data/`. |
 | `CHAIN_OWNER` | The name whose holder runs the server, for example `leog`. That name is never held back, and its holder grants names and dismisses offers. Without it nothing is held back. |
 | `CHAIN_INBOUND_TOKEN` | Bearer token for `POST /api/inbound`. Incoming email is off without it. |
-| `RESEND_API_KEY` | Sends account mail through [Resend](https://resend.com): the link that confirms an email, and the link to sign in on another device. Without it no email is ever confirmed. Needs `chain.cat` verified there as a sending domain. |
+| `RESEND_API_KEY` | Sends mail through [Resend](https://resend.com): the link that confirms an email, the link to sign in on another device, invitations and chain mail to outside addresses. Without it nothing is sent and no email is ever confirmed. Needs `chain.cat` verified there as a sending domain. |
 | `DATABASE_URL` | Postgres connection string. When set, events are stored there (one `events` table, created on first use) and `CHAIN_SECRET` is required. Anything that is not the Vercel production deployment uses `events_dev` instead. |
 | `CHAIN_DATA` | Folder for the event log when there is no `DATABASE_URL`. Defaults to `.data`. |
 
 ## Not built yet
 
-- **Mail for chains.** Account mail (confirming an email, sign-in links) goes out once `RESEND_API_KEY` is set. Chain notifications to outside email addresses are still only noted in the server log, and nothing calls the inbound route. Delivering them needs a cap per sender and a way to opt out first, or the site is an open relay.
+- **Incoming mail.** Outgoing mail works once `RESEND_API_KEY` is set, but nothing calls the inbound route yet, so an outside person can read a chain by email and cannot answer it. That needs the provider's inbound webhook, with its signature checked and the sender's domain vouching for the mail.
 - **Storage that scales.** A running instance keeps the events it has read and asks Postgres only for new ones, but a fresh instance still reads everything, and two links racing for the same head can both be stored (readers still agree on the winner). Names are safe from that race: a unique index keeps one holder per name.
 - **Encryption.** Events are plain text and the server can read them.
 - **Payments.** Offers for names move no money. The owner takes payment by hand, then grants the name.

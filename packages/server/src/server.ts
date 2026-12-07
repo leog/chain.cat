@@ -4,7 +4,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { getPublicKey } from "nostr-tools/pure";
 import { unpackEventFromToken, validateEvent as validateToken } from "nostr-tools/nip98";
 import { EMAIL, createBridge, type Mail } from "./bridge.ts";
-import { DOMAIN, KIND, TUG_MAX, chains, confirmed, contacts, fold, marked, names, valid, values, type Event } from "@chain/core";
+import { DOMAIN, KIND, TUG_MAX, chains, confirmed, contacts, fold, stop, type Chain, marked, names, valid, values, type Event } from "@chain/core";
 import { OFFERS_EACH, OFFER_MAX, OFFER_MIN, createMarket, usable } from "./names.ts";
 
 export type { Mail };
@@ -12,6 +12,8 @@ export type { Mail };
 export type AccountMail = Mail & { once: string };
 
 const MAX_BODY = 32_000; // one event as JSON: room for a long message, not for a flood
+const INVITES_EACH = 5; // outside addresses one person may invite in a day
+const MAILS_EACH = 30; // links one person may send out as email in a day
 const SAVES_EACH = 20; // emails and saved keys one key may leave, so it cannot fill the store alone
 const CLOCK_SLACK = 600; // seconds an event's date may be off from the server's
 
@@ -37,15 +39,37 @@ export function createServer(o: {
 }) {
   const all = o.events;
   const domain = o.domain ?? DOMAIN;
-  const bridge = createBridge({ events: all, secret: o.secret, domain, send: o.send, publish });
   const hmac = (s: string) => createHmac("sha256", o.secret).update(s).digest();
   const notary = new Uint8Array(hmac("key:server")); // signs "this email was confirmed"
   const market = createMarket(all, o.owner, getPublicKey(notary));
   const system = `Chain <chain@${domain}>`;
+  const [HOUR, DAY, NEVER] = [3600, 86400, 4102444800]; // seconds; NEVER is the year 2100
+
+  /** An outside address that asked for no more mail gets none, from anyone, and cannot be invited. */
+  const stopped = (email: string) =>
+    all.some((e) => e.kind === KIND.STOPPED && e.pubkey === getPublicKey(notary) && e.content === email.toLowerCase());
+  const footer = (email: string) =>
+    `\n\n--\nStop all mail from Chain to this address: https://${domain}/?stop=${seal(`stop:${email.toLowerCase()}`, NEVER)}.${encodeURIComponent(email.toLowerCase())}`;
+  const bridge = createBridge({ events: all, secret: o.secret, domain, send: o.send, publish, stopped, footer });
+  const outside = (pk: string) => names(all).get(pk)?.includes("@") ?? false;
+  /** How many of this person's recent events went out as email: invitations, or links in chains with outside people. */
+  function mailed(me: string, kind: "invites" | "links") {
+    const since = Date.now() / 1000 - DAY;
+    const reaches = (c?: Chain) => Boolean(c?.participants.some(outside));
+    return all.filter(
+      (x) =>
+        x.pubkey === me &&
+        x.created_at > since &&
+        (kind === "invites"
+          ? x.kind === KIND.TUG && outside(values(x, "p")[0] ?? "")
+          : x.kind === KIND.OPEN
+            ? reaches(fold(all, x.id))
+            : (x.kind === KIND.LINK || x.kind === KIND.LOCK) && reaches(fold(all, marked(x, "root") ?? ""))),
+    ).length;
+  }
 
   // Link tokens. `until` is the same for a whole span, so asking twice in one span writes the
   // same mail and the provider sends it once. A token lives between one and two spans.
-  const [HOUR, DAY] = [3600, 86400];
   const until = (span: number) => (Math.floor(Date.now() / 1000 / span) + 2) * span;
   const seal = (what: string, exp: number) => `${exp}.${hmac(`${what}:${exp}`).toString("hex").slice(0, 32)}`;
   function sealed(what: string, token: string) {
@@ -56,15 +80,35 @@ export function createServer(o: {
   // Links go to the real site, never to whatever host a request claimed, except on a dev machine.
   const site = (url: URL) => (url.hostname === "localhost" ? url.origin : `https://${domain}`);
 
+  /**
+   * A tug to an outside address reaches it as one plain email from Chain, carrying nothing the
+   * sender wrote. Only if its owner allows it do that person's chains arrive as email.
+   */
+  function invite(e: Event, at: string) {
+    const who = names(all);
+    const email = who.get(values(e, "p")[0] ?? "");
+    if (!email?.includes("@")) return;
+    const from = `${who.get(e.pubkey)}@${domain}`;
+    void Promise.resolve(
+      o.send({
+        from: system,
+        to: email,
+        subject: `${from} would like to write to you`,
+        text: `${from} would like to write to you through Chain (${domain}), a way to talk that sits between email and chat.\n\nNothing they write reaches you unless you allow it:\n${at}/?allow=${seal(`allow:${e.id}`, until(30 * DAY))}.${e.id}\n\nIf you allow it, their messages arrive as email and you answer by replying.${footer(email)}`,
+        once: `invite/${e.id}`,
+      }),
+    ).catch((err) => console.error("[chain] email failed", err));
+  }
+
   /** Mail the link that proves a person reads the address they left. One per address per day. */
   function askToConfirm(e: Event, at: string) {
-    if (!o.mail || market.confirmed(e.pubkey)) return;
+    if (!o.mail || market.confirmed(e.pubkey) || stopped(e.content)) return;
     const exp = until(DAY);
     o.mail({
       from: system,
       to: e.content,
       subject: "Confirm your email for Chain",
-      text: `Someone, hopefully you, gave this address to Chain (${domain}).\n\nConfirm it is yours:\n${at}/?confirm=${e.pubkey}.${seal(`confirm:${e.pubkey}:${e.content}`, exp)}\n\nThe link works for a day. If this was not you, ignore this email and nothing happens.`,
+      text: `Someone, hopefully you, gave this address to Chain (${domain}).\n\nConfirm it is yours:\n${at}/?confirm=${e.pubkey}.${seal(`confirm:${e.pubkey}:${e.content}`, exp)}\n\nThe link works for a day. If this was not you, ignore this email and nothing happens.${footer(e.content)}`,
       once: `confirm/${hmac(`once:${e.content.toLowerCase()}`).toString("hex").slice(0, 32)}/${exp}`,
     });
   }
@@ -126,7 +170,11 @@ export function createServer(o: {
         if (contacts(all, me).has(to)) return "invalid: you are already in touch";
         if (all.some((k) => k.kind === KIND.TUG && k.pubkey === me && values(k, "p")[0] === to))
           return "restricted: you already tugged";
-        return;
+        if (!outside(to)) return;
+        // A tug to an outside address becomes an email from this server, so it is rationed.
+        if (stopped(names(all).get(to)!)) return "restricted: that address takes no mail from Chain";
+        if (o.mail && !market.confirmed(me)) return "restricted: confirm your own email before inviting outside addresses";
+        return mailed(me, "invites") >= INVITES_EACH ? "restricted: that is enough invitations for one day" : undefined;
       }
       case KIND.ACCEPT: {
         const k = all.find((x) => x.kind === KIND.TUG && x.id === values(e, "e")[0]);
@@ -137,7 +185,10 @@ export function createServer(o: {
         const c = fold([...all, e], e.id);
         if (!c) return "invalid: the hook must go to at least one participant";
         const known = contacts(all, me);
-        return c.participants.some((p) => p !== me && !known.has(p)) ? "restricted: tug first" : undefined;
+        if (c.participants.some((p) => p !== me && !known.has(p))) return "restricted: tug first";
+        return c.participants.some(outside) && mailed(me, "links") >= MAILS_EACH
+          ? "restricted: that is enough email for one day"
+          : undefined;
       }
       case KIND.LINK:
       case KIND.LOCK: {
@@ -145,9 +196,12 @@ export function createServer(o: {
         // Checking the stored head first matters: fold() alone would let a second link with
         // a lower id replace one that is already stored.
         const root = marked(e, "root") ?? "";
-        return marked(e, "reply") === fold(all, root)?.head && fold([...all, e], root)?.head === e.id
-          ? undefined
-          : "restricted: it is not your turn, or the chain has moved on";
+        const c = fold(all, root);
+        if (!c || marked(e, "reply") !== c.head || fold([...all, e], root)?.head !== e.id)
+          return "restricted: it is not your turn, or the chain has moved on";
+        return c.participants.some(outside) && mailed(me, "links") >= MAILS_EACH
+          ? "restricted: that is enough email for one day"
+          : undefined;
       }
       default:
         return "invalid: unsupported kind";
@@ -224,6 +278,7 @@ export function createServer(o: {
           const refused = publish(e);
           if (refused) return fail(refused.startsWith("restricted") ? 403 : 400, refused);
           if (e.kind === KIND.CONTACT) askToConfirm(e, site(url));
+          if (e.kind === KIND.TUG) invite(e, site(url));
           return json({});
         }
         case "GET /api/events": {
@@ -253,6 +308,22 @@ export function createServer(o: {
         case "GET /api/names":
           // Public board for everyone; a key's own email and offers only to a request it signed.
           return json(market.view((url.searchParams.get("name") ?? "").toLowerCase(), (await whois(req)) ?? ""));
+        case "POST /api/allow": {
+          // The link in an invitation: the owner of an outside address lets one person write to them.
+          const [exp, mac, id = ""] = String((await body(req))?.token).split(".");
+          const k = all.find((e) => e.kind === KIND.TUG && e.id === id);
+          if (!k || !sealed(`allow:${id}`, `${exp}.${mac}`)) return fail(400, "invalid: that link has expired");
+          bridge.allow(k);
+          return json({ from: names(all).get(k.pubkey) });
+        }
+        case "POST /api/stop": {
+          // The link at the foot of every mail to an outside address.
+          const [exp, mac, ...rest] = String((await body(req))?.token).split(".");
+          const email = rest.join(".").toLowerCase();
+          if (!sealed(`stop:${email}`, `${exp}.${mac}`)) return fail(400, "invalid: that link is not valid");
+          if (!stopped(email)) publish(stop(notary, email), true);
+          return json({ email });
+        }
         case "GET /api/backup": {
           // ponytail: without a confirmed email, anyone who knows a name can fetch its encrypted
           // key and guess passwords offline, slowed only by scrypt. Require an email to close it.

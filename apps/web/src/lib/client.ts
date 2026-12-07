@@ -65,8 +65,12 @@ export const fetchEvents = (
   me: Me,
 ): Promise<{ events: Event[]; mail: boolean }> =>
   call("GET", "/api/events", me);
-export const confirmEmail = (token: string): Promise<string> =>
-  call("POST", "/api/confirm", undefined, { token }).then((d) => d.email);
+/** What a link in an email does: confirm an address, allow a sender, or stop all mail. */
+export const follow = (
+  what: "confirm" | "allow" | "stop",
+  token: string,
+): Promise<{ email?: string; from?: string }> =>
+  call("POST", `/api/${what}`, undefined, { token });
 export const resolve = (me: Me, address: string): Promise<string> =>
   call("GET", `/api/resolve?address=${encodeURIComponent(address)}`, me).then(
     (d) => d.pubkey,

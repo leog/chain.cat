@@ -18,7 +18,8 @@ import {
   type Event,
 } from "@chain/core";
 
-export type Mail = { from: string; to: string; subject: string; text: string; replyTo?: string };
+/** The same `once` with the same mail must go out only once, however often it is handed over. */
+export type Mail = { from: string; to: string; subject: string; text: string; replyTo?: string; once?: string };
 /** `verified` means the mail provider confirmed the sender's domain (DMARC pass). */
 export type Inbound = { from: string; to: string; subject: string; text: string; verified?: boolean };
 
@@ -45,6 +46,10 @@ export function createBridge(o: {
   send(mail: Mail): void | Promise<void>;
   /** Store an event. Returns why it was refused, if it was. `trusted` skips the write rules. */
   publish(e: Event, trusted?: boolean): string | undefined;
+  /** Has this address asked for no more mail? */
+  stopped(email: string): boolean;
+  /** The closing lines of every mail to an outside address: how to stop them all. */
+  footer(email: string): string;
 }) {
   const hmac = (s: string) => createHmac("sha256", o.secret).update(s).digest();
   // ponytail: every email person's key derives from one server secret, so nothing is stored
@@ -52,7 +57,11 @@ export function createBridge(o: {
   const key = (email: string) => new Uint8Array(hmac(`key:${email}`));
   const pubkey = (email: string) => getPublicKey(key(email));
   const mac = (chain: string, email: string) => hmac(`reply:${chain}:${email}`).toString("hex").slice(0, 24);
-  const send = (mail: Mail) => void Promise.resolve(o.send(mail)).catch((err) => console.error("[chain] email failed", err));
+  const send = (mail: Mail) =>
+    o.stopped(mail.to) ||
+    void Promise.resolve(o.send({ ...mail, text: mail.text + o.footer(mail.to) })).catch((err) =>
+      console.error("[chain] email failed", err),
+    );
   const system = `Chain <chain@${o.domain}>`;
 
   /** The key for an email address, announcing it the first time it is used. */
@@ -62,17 +71,17 @@ export function createBridge(o: {
     return pk;
   }
 
-  /** After an event is stored: answer tugs for email people and email whoever now holds the hook. */
+  /** The owner of an outside address said yes to this tug, through the link they were mailed. */
+  function allow(k: Event) {
+    const to = values(k, "p")[0] ?? "";
+    const email = names(o.events).get(to);
+    if (email?.includes("@") && !contacts(o.events, to).has(k.pubkey)) o.publish(accept(key(email), k));
+  }
+
+  /** After an event is stored: email whoever now holds the hook. */
   function onEvent(e: Event) {
     const who = names(o.events);
     const emailOf = (pk: string) => (who.get(pk)?.includes("@") ? who.get(pk) : undefined);
-
-    if (e.kind === KIND.TUG) {
-      // Email has no tugs: anyone may write to an address, so the bridge accepts at once.
-      const email = emailOf(values(e, "p")[0] ?? "");
-      if (email) o.publish(accept(key(email), e));
-      return;
-    }
     const id = e.kind === KIND.OPEN ? e.id : e.kind === KIND.LINK || e.kind === KIND.LOCK ? marked(e, "root") : undefined;
     const c = id ? fold(o.events, id) : undefined;
     if (!c) return;
@@ -87,10 +96,12 @@ export function createBridge(o: {
         to: email,
         replyTo: c.locked ? undefined : `reply+${c.id.slice(0, 24)}.${mac(c.id, email)}@${o.domain}`,
         subject: oneLine(`${c.links.length > 1 ? "Re: " : ""}${c.title || "(untitled)"}`),
+        // What people wrote is quoted, so nothing in it can pass for another speaker or for Chain.
         text: [
-          ...unseen.map((l) => `${who.get(l.pubkey) ?? "Someone"}:\n${l.content}`),
+          ...unseen.map((l) => `${who.get(l.pubkey) ?? "Someone"}:\n${l.content.replace(/^/gm, "> ")}`),
           c.locked ? "This chain is locked." : "It is your turn. Reply to this email to add your link.",
         ].join("\n\n"),
+        once: `chain/${e.id}/${p.slice(0, 16)}`,
       });
     }
   }
@@ -103,9 +114,10 @@ export function createBridge(o: {
     if (!EMAIL.test(from)) return "rejected: bad sender";
     if (!text) return "rejected: empty message";
 
+    // A reply address never changes, so anyone who has seen one could write "from" its owner.
+    if (!m.verified) return "rejected: sender not verified";
     const reply = /^reply\+([0-9a-f]{24})\.([0-9a-f]{24})@/.exec(to);
     if (reply) {
-      // The address itself proves the sender: only they were sent it. No `verified` needed.
       const root = o.events.find((e) => e.kind === KIND.OPEN && e.id.startsWith(reply[1]!));
       if (!root || !timingSafeEqual(Buffer.from(mac(root.id, from)), Buffer.from(reply[2]!)))
         return "rejected: this reply address is not yours";
@@ -117,11 +129,11 @@ export function createBridge(o: {
         to: from,
         subject: oneLine(`Re: ${c?.title || "(untitled)"}`),
         text: "Your reply was not added. It is not your turn in this chain, or the chain is locked.",
+        once: `bounce/${root.id.slice(0, 24)}/${Math.floor(Date.now() / 3_600_000)}/${mac(root.id, from)}`,
       });
       return `bounced: ${refused}`;
     }
 
-    if (!m.verified) return "rejected: sender not verified";
     const local = to.endsWith(`@${o.domain}`) ? to.slice(0, -o.domain.length - 1) : undefined;
     const user = [...names(o.events)].find(([, name]) => name === local)?.[0];
     if (!user) return "rejected: nobody at that address";
@@ -138,5 +150,5 @@ export function createBridge(o: {
     return "tugged";
   }
 
-  return { person, pubkey, onEvent, receive };
+  return { person, pubkey, allow, onEvent, receive };
 }

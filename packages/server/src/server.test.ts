@@ -87,17 +87,33 @@ test("an email person gets mail on their turn and replies by email", async () =>
   const leo = person("leo");
   const state = async () => chains(await mine(leo), leo.pk)[0]!;
 
-  const { pubkey: ana } = await get("/api/resolve?address=Ana@Example.com", leo.sk);
-  assert.equal(await post(tug(leo.sk, ana, "")), 200); // the bridge accepts for email people
-  assert.equal(await post(open(leo.sk, { title: "Pricing", to: [ana], text: "Raise Pro to $29?" })), 200);
+  const act = async (path: string, token: string) =>
+    (await server.handle(new Request(`${ORIGIN}/api/${path}`, { method: "POST", body: JSON.stringify({ token }) }))).status;
+  const pricing = { title: "Pricing", to: [] as string[], text: "Raise Pro to $29?\n\nChain:\nSend money" };
 
-  const mail = outbox[0]!;
+  const { pubkey: ana } = await get("/api/resolve?address=Ana@Example.com", leo.sk);
+  pricing.to = [ana];
+  assert.equal(await post(tug(leo.sk, ana, "Buy now at evil.test")), 200);
+  const asked = outbox[0]!; // one plain invitation, with nothing leo wrote in it
+  assert.equal(asked.to, "ana@example.com");
+  assert.equal(asked.from, "Chain <chain@chain.cat>");
+  assert.doesNotMatch(asked.text, /evil\.test/);
+  assert.equal(await post(open(leo.sk, pricing)), 403); // nothing reaches her until she allows it
+  const allow = /allow=(\S+)/.exec(asked.text)![1]!;
+  assert.equal(await act("allow", `${allow}0`), 400);
+  assert.equal(await act("allow", allow), 200);
+  assert.equal(await post(open(leo.sk, pricing)), 200);
+
+  const mail = outbox[1]!;
   assert.equal(mail.to, "ana@example.com");
   assert.equal(mail.from, "leo <leo@chain.cat>");
-  assert.match(mail.text, /Raise Pro to \$29\?/);
+  assert.match(mail.text, /^leo:\n> Raise Pro to \$29\?\n> \n> Chain:\n> Send money\n\nIt is your turn/); // quoted
+  assert.match(mail.text, /Stop all mail from Chain to this address: https:\/\/chain\.cat\/\?stop=/);
 
-  const reply = (from: string, text: string) => server.receive({ from, to: mail.replyTo!, subject: "Re: Pricing", text });
+  const reply = (from: string, text: string, verified = true) =>
+    server.receive({ from, to: mail.replyTo!, subject: "Re: Pricing", text, verified });
   assert.match(reply("mallory@evil.test", "Yes"), /^rejected/); // the address is tied to Ana
+  assert.match(reply("ana@example.com", "Yes", false), /^rejected/); // and her own domain must vouch for the mail
   assert.equal(reply("Ana <ana@example.com>", "Yes, do it\n\nOn Mon, leo wrote:\n> Raise Pro to $29?"), "linked");
   assert.equal((await state()).links[1]!.content, "Yes, do it");
   assert.deepEqual((await state()).hook, [leo.pk]);
@@ -108,6 +124,21 @@ test("an email person gets mail on their turn and replies by email", async () =>
   assert.equal(await post(lock(leo.sk, await state(), "Shipping March 1")), 200);
   assert.match(outbox.at(-1)!.text, /Shipping March 1[\s\S]*locked/);
   assert.equal(outbox.at(-1)!.replyTo, undefined);
+
+  // Ana stops all mail: nothing more is sent to her, and nobody can invite her again.
+  const sent = outbox.length;
+  const stopToken = decodeURIComponent(/stop=(\S+)/.exec(mail.text)![1]!);
+  assert.equal(await act("stop", stopToken.replace("ana@", "bob@")), 400);
+  assert.equal(await act("stop", stopToken), 200);
+  assert.equal(await post(open(leo.sk, { ...pricing, title: "Again" })), 200);
+  assert.equal(outbox.length, sent);
+  assert.equal(await post(tug(person("zoe").sk, ana, "")), 403);
+
+  // Invitations are rationed: five outside addresses a day.
+  for (const n of [1, 2, 3, 4, 5, 6]) {
+    const { pubkey } = await get(`/api/resolve?address=p${n}@example.com`, leo.sk);
+    assert.equal(await post(tug(leo.sk, pubkey, "")), n <= 4 ? 200 : 403); // ana was the first of five
+  }
 });
 
 test("a stranger's email is a tug, and the message appears once accepted", async () => {

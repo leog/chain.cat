@@ -48,9 +48,12 @@ export function ChainApp() {
 
   if (me === undefined)
     return <p className="p-4 text-muted-foreground">Loading…</p>;
-  const confirm = params.get("confirm");
-  if (confirm)
-    return <Confirm token={confirm} next={me ? href() : href({ join: "1" })} />;
+  // Links from emails: confirm an address, allow a sender, stop all mail.
+  for (const what of ["confirm", "allow", "stop"] as const) {
+    const token = params.get(what);
+    const next = what === "confirm" && !me ? href({ join: "1" }) : href();
+    if (token) return <Confirm what={what} token={token} next={next} />;
+  }
   if (me === null)
     return params.get("join") === "in" ? (
       <SignIn as={as} onDone={setMe} />

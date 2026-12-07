@@ -19,8 +19,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  confirmEmail,
   fetchBackup,
+  follow,
   type Me,
   type NamesView,
   namesView,
@@ -411,28 +411,47 @@ export function SignIn({ as, onDone }: Props) {
   );
 }
 
-/** Where the link in a confirmation email lands. */
-export function Confirm({ token, next }: { token: string; next: string }) {
-  const [state, setState] = useState<{ ok: boolean; text: string }>();
+const landed = {
+  confirm: (d: { email?: string }) => [
+    "Email confirmed",
+    `${d.email} is confirmed.`,
+  ],
+  allow: (d: { from?: string }) => [
+    "Allowed",
+    `${d.from}@${DOMAIN} can now write to you. Their messages arrive as email, and you answer by replying.`,
+  ],
+  stop: (d: { email?: string }) => [
+    "Stopped",
+    `${d.email} will get no more mail from Chain.`,
+  ],
+};
+
+/** Where a link in an email lands: it confirms an address, allows a sender, or stops all mail. */
+export function Confirm({
+  what,
+  token,
+  next,
+}: {
+  what: keyof typeof landed;
+  token: string;
+  next: string;
+}) {
+  const [state, setState] = useState<string[]>();
   useEffect(() => {
-    confirmEmail(token).then(
-      (email) => setState({ ok: true, text: `${email} is confirmed.` }),
-      (err: Error) => setState({ ok: false, text: err.message }),
+    follow(what, token).then(
+      (d) => setState(landed[what](d)),
+      (err: Error) => setState(["That did not work", err.message]),
     );
-  }, [token]);
+  }, [what, token]);
   return (
     <Shell>
       <div className="flex flex-col items-start gap-3">
         <Logo className="size-8" />
         <h1 className="text-2xl font-semibold tracking-tight">
-          {!state
-            ? "Confirming…"
-            : state.ok
-              ? "Email confirmed"
-              : "That did not work"}
+          {state?.[0] ?? "One moment…"}
         </h1>
         <p aria-live="polite" className="text-pretty text-muted-foreground">
-          {state?.text}
+          {state?.[1]}
         </p>
         {state && (
           <Link href={next} className={buttonVariants({ variant: "outline" })}>

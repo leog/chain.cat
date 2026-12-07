@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import type { Event } from "@chain/core";
-import { type AccountMail, createServer, type Mail } from "@chain/server";
+import { createServer, type Mail } from "@chain/server";
 import { neon } from "@neondatabase/serverless";
 
 type Server = ReturnType<typeof createServer>;
@@ -23,39 +23,42 @@ const TABLE = process.env.VERCEL_ENV === "production" ? "events" : "events_dev";
 
 const live = process.env.NODE_ENV === "production";
 
-const options = (secret: string, pending: Promise<unknown>[] = []) => ({
-  secret,
-  inboundToken: process.env.CHAIN_INBOUND_TOKEN,
-  owner: process.env.CHAIN_OWNER,
-  // ponytail: chain mail to outside addresses is not delivered, only noted (without its text
-  // in production). Deliver it once senders are capped and people can opt out, or anyone
-  // with a throwaway address can make this site email whoever they like.
-  send: (m: Mail) =>
-    console.log("[chain] email not delivered", live ? m.to : m),
-  mail: mailer(pending),
-});
+const options = (secret: string, pending: Promise<unknown>[] = []) => {
+  const mail = mailer(pending);
+  return {
+    secret,
+    inboundToken: process.env.CHAIN_INBOUND_TOKEN,
+    owner: process.env.CHAIN_OWNER,
+    // Without a mail key nothing is delivered: chain mail is only noted, without its text.
+    send:
+      mail ?? ((m: Mail) => console.log("[chain] email not delivered", m.to)),
+    mail,
+  };
+};
 
-/** Account mail goes out through Resend once RESEND_API_KEY is set. In development it is printed. */
+/**
+ * Mail goes out through Resend once RESEND_API_KEY is set. In development it is printed.
+ * Without either, the server confirms no emails and keeps to its rules for that case.
+ */
 function mailer(pending: Promise<unknown>[]) {
   const key = process.env.RESEND_API_KEY?.trim();
   if (!key)
-    return live
-      ? undefined
-      : (m: AccountMail) => console.log("[chain] account mail\n", m);
-  return (m: AccountMail) =>
+    return live ? undefined : (m: Mail) => console.log("[chain] mail\n", m);
+  return (m: Mail) =>
     void pending.push(
       fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: {
           authorization: `Bearer ${key}`,
           "content-type": "application/json",
-          "idempotency-key": m.once,
+          ...(m.once && { "idempotency-key": m.once }),
         },
         body: JSON.stringify({
           from: m.from,
           to: [m.to],
           subject: m.subject,
           text: m.text,
+          reply_to: m.replyTo,
         }),
       }).then(
         // 409 means a different mail already used this `once`: the cap on repeats, working.

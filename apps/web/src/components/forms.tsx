@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  contacts,
-  DOMAIN,
-  type Event,
-  open,
-  TUG_MAX,
-  tug,
-} from "@chain/core";
+import { contacts, DOMAIN, type Event, open, TUG_MAX, tug } from "@chain/core";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useState } from "react";
@@ -128,7 +121,16 @@ export function NewChain({
           return {
             to: `${a} has not accepted a tug from you yet. Tug first.`,
           };
-        await publish(tug(me.sk, pk, "")); // email needs no tug: the bridge accepts at once
+        // An outside address is asked first, by one plain email from Chain. Nothing written
+        // here reaches it until its owner allows it.
+        try {
+          await publish(tug(me.sk, pk, ""));
+        } catch (err) {
+          return { to: `${a}: ${(err as Error).message}` };
+        }
+        return {
+          to: `${a} was sent an invitation. Start the chain once they allow it.`,
+        };
       }
       people.push(pk);
     }
@@ -192,7 +194,7 @@ export function NewTug({ me }: { me: Me }) {
     if (!to) return { to: "Enter an address." };
     if (outside(to))
       return {
-        to: "Email addresses need no tug. Start a chain with them directly.",
+        to: "Email addresses are invited when you start a chain with them.",
       };
     if (!text) return { text: "Say who you are and what you want." };
     const pk = await resolve(me, to).catch(() => undefined);
