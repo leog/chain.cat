@@ -1,11 +1,14 @@
 {
   "name": "chain.cat",
   "private": true,
-  "license": "Apache-2.0",
-  "workspaces": ["packages/*", "apps/*"],
+  "license": "AGPL-3.0-only",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
     "dev": "bun run --cwd apps/web dev",
-    "test": "bun run --cwd packages/core test",
-    "typecheck": "bun run --cwd packages/core typecheck && bun run --cwd apps/web typecheck"
+    "test": "bun run --cwd packages/core test && bun run --cwd packages/server test",
+    "typecheck": "bun run --cwd packages/core typecheck && bun run --cwd packages/server typecheck && bun run --cwd apps/web typecheck"
   }
 }

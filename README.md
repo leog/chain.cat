@@ -14,7 +14,8 @@ Home: `chain.cat`. People are addressed as `name@chain.cat`.
 
 | Path | What it is |
 |---|---|
-| `packages/core` | The protocol, the home-server rules and the email bridge. No framework. |
+| `packages/core` | The protocol: building, signing and reading chains. Apache-2.0. |
+| `packages/server` | The home-server rules and the email bridge. No framework. |
 | `apps/web` | The web app: Next.js 16, shadcn/ui, Geist. It also hosts the server's HTTP API. |
 
 ```bash
@@ -53,7 +54,7 @@ Rules a reader applies when rebuilding a chain (`fold` in `packages/core/src/cha
 
 ## The home server
 
-`packages/core/src/server.ts` stores events and is the authority the protocol alone cannot be:
+`packages/server/src/server.ts` stores events and is the authority the protocol alone cannot be:
 
 - It stores a link only if it extends the stored head, so a chain never forks there.
 - It refuses a chain opened to anyone who has not accepted the author's tug, and a second tug to the same person.
@@ -70,7 +71,7 @@ Rules a reader applies when rebuilding a chain (`fold` in `packages/core/src/cha
 
 ## The email bridge
 
-`packages/core/src/bridge.ts` lets a plain email address take part in a chain.
+`packages/server/src/bridge.ts` lets a plain email address take part in a chain.
 
 - **Out.** An email person gets an email when the hook reaches them, containing every link since their last one, and another when the chain is locked.
 - **In, as a reply.** Each of those emails has its own reply address. Replying adds a link and passes the hook to everyone else. The address is tied to the chain and the recipient, so nobody else can use it.
@@ -100,4 +101,6 @@ The bridge holds a key for each email address, derived from `CHAIN_SECRET`.
 
 ## License
 
-Apache-2.0. See `LICENSE`.
+AGPL-3.0 for the server and the web app. See `LICENSE`.
+
+The protocol package, `packages/core`, is Apache-2.0 so that anyone can build a client or a server that speaks Chain. See `packages/core/LICENSE`.

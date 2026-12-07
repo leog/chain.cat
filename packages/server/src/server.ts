@@ -3,7 +3,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { unpackEventFromToken, validateEvent as validateToken } from "nostr-tools/nip98";
 import { EMAIL, createBridge, type Mail } from "./bridge.ts";
-import { DOMAIN, KIND, TUG_MAX, chains, contacts, fold, marked, names, valid, values, type Event } from "./chain.ts";
+import { DOMAIN, KIND, TUG_MAX, chains, contacts, fold, marked, names, valid, values, type Event } from "@chain/core";
 
 export type { Mail };
 

@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import type { Event } from "@chain/core";
-import { createServer } from "@chain/core/server";
+import { createServer } from "@chain/server";
 import { neon } from "@neondatabase/serverless";
 
 type Server = ReturnType<typeof createServer>;

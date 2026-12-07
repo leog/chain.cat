@@ -13,6 +13,7 @@
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@chain/core": "workspace:*",
+    "@chain/server": "workspace:*",
     "@neondatabase/serverless": "^1.2.2",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
@@ -40,5 +41,6 @@
   "trustedDependencies": [
     "sharp",
     "unrs-resolver"
-  ]
+  ],
+  "license": "AGPL-3.0-only"
 }

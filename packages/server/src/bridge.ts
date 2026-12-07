@@ -16,7 +16,7 @@ import {
   profile,
   values,
   type Event,
-} from "./chain.ts";
+} from "@chain/core";
 
 export type Mail = { from: string; to: string; subject: string; text: string; replyTo?: string };
 /** `verified` means the mail provider confirmed the sender's domain (DMARC pass). */

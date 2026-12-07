@@ -5,8 +5,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
-    ".": "./src/chain.ts",
-    "./server": "./src/server.ts"
+    ".": "./src/chain.ts"
   },
   "scripts": {
     "test": "node --test",

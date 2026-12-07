@@ -11,6 +11,7 @@
       "dependencies": {
         "@base-ui/react": "^1.9.0",
         "@chain/core": "workspace:*",
+        "@chain/server": "workspace:*",
         "@neondatabase/serverless": "^1.2.2",
         "class-variance-authority": "^0.7.1",
         "cn": "^0.5.2",
@@ -35,6 +36,18 @@
       "name": "@chain/core",
       "version": "0.0.0",
       "dependencies": {
+        "nostr-tools": "^2.26.1",
+      },
+      "devDependencies": {
+        "@types/node": "^26.6.11",
+        "typescript": "^5",
+      },
+    },
+    "packages/server": {
+      "name": "@chain/server",
+      "version": "0.0.0",
+      "dependencies": {
+        "@chain/core": "workspace:*",
         "nostr-tools": "^2.26.1",
       },
       "devDependencies": {
@@ -130,6 +143,8 @@
     "@biomejs/cli-win32-x64": ["@biomejs/cli-win32-x64@2.4.2", "", { "os": "win32", "cpu": "x64" }, "sha512-9ma7C4g8Sq3cBlRJD2yrsHXB1mnnEBdpy7PhvFrylQWQb4PoyCmPucdX7frvsSBQuFtIiKCrolPl/8tCZrKvgQ=="],
 
     "@chain/core": ["@chain/core@workspace:packages/core"],
+
+    "@chain/server": ["@chain/server@workspace:packages/server"],
 
     "@chain/web": ["@chain/web@workspace:apps/web"],
 

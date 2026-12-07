@@ -14,7 +14,7 @@ import {
   profile,
   token,
   type Event,
-} from "./chain.ts";
+} from "@chain/core";
 import { createServer, type Mail } from "./server.ts";
 
 const ORIGIN = "http://chain.test";
