@@ -4,7 +4,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { getPublicKey } from "nostr-tools/pure";
 import { unpackEventFromToken, validateEvent as validateToken } from "nostr-tools/nip98";
 import { EMAIL, createBridge, type Mail } from "./bridge.ts";
-import { DOMAIN, KIND, TUG_MAX, chains, confirmed, contacts, fold, stop, type Chain, marked, names, valid, values, type Event } from "@chain/core";
+import { DOMAIN, KIND, TUG_MAX, agents, chains, confirmed, contacts, fold, stop, type Chain, marked, names, valid, values, type Event } from "@chain/core";
 import { OFFERS_EACH, OFFER_MAX, OFFER_MIN, createMarket, usable } from "./names.ts";
 
 export type { Mail };
@@ -31,6 +31,13 @@ export function createServer(o: {
    * email leaves only through a link mailed to them. Without it nothing is confirmed.
    */
   mail?(mail: AccountMail): void;
+  /**
+   * Tells an agent that it was tugged, or that the hook of a chain reached it, by calling the
+   * address it registered. Best effort: the agent reads the chain itself before it acts.
+   */
+  call?(url: string, body: { chain: string } | { tug: string }): void;
+  /** Development only: lets an agent register an address on this machine. */
+  dev?: boolean;
   domain?: string;
   /** Bearer token the mail provider's webhook must present. Inbound mail is off without it. */
   inboundToken?: string;
@@ -113,6 +120,36 @@ export function createServer(o: {
     });
   }
 
+  /** The address an agent last registered, if any. An empty one switches it off. */
+  const endpointOf = (pk: string) => all.findLast((e) => e.kind === KIND.ENDPOINT && e.pubkey === pk)?.content || undefined;
+  // ponytail: anyone with a name can make this server POST a small fixed body to a public
+  // https address, at the pace of their own writes. Require the owner's approval per agent
+  // if that is ever abused.
+  function callable(s: string) {
+    try {
+      const u = new URL(s);
+      if (s.length > 300 || u.username || u.password) return false;
+      if (o.dev && u.protocol === "http:" && u.hostname === "localhost") return true;
+      return u.protocol === "https:" && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(u.hostname) && !/^[\d.]+$/.test(u.hostname);
+    } catch {
+      return false;
+    }
+  }
+  /** After an event is stored: nudge the agents it concerns. */
+  function nudge(e: Event) {
+    if (!o.call) return;
+    if (e.kind === KIND.TUG) {
+      const url = endpointOf(values(e, "p")[0] ?? "");
+      if (url) o.call(url, { tug: e.id });
+    } else if (e.kind === KIND.OPEN || e.kind === KIND.LINK) {
+      const c = fold(all, e.kind === KIND.OPEN ? e.id : (marked(e, "root") ?? ""));
+      for (const p of c?.hook ?? []) {
+        const url = p === e.pubkey ? undefined : endpointOf(p);
+        if (url && c) o.call(url, { chain: c.id });
+      }
+    }
+  }
+
   /** Why an event may not be stored, or undefined if it may. */
   function check(e: Event): string | undefined {
     const me = e.pubkey;
@@ -132,6 +169,12 @@ export function createServer(o: {
           ? "restricted: that name is held back, make an offer for it"
           : undefined;
       }
+      case KIND.ENDPOINT:
+        // Whatever this server wakes up by itself is labelled as a program wherever its name shows.
+        if (!agents(all).has(me)) return "restricted: only an address that says it is an agent can be called";
+        if (all.filter((x) => x.kind === e.kind && x.pubkey === me).length >= SAVES_EACH)
+          return "restricted: that is enough changes from one key";
+        return e.content === "" || callable(e.content) ? undefined : "invalid: an agent's address must be a public https address";
       case KIND.CONTACT:
       case KIND.BACKUP: {
         if (all.filter((x) => x.kind === e.kind && x.pubkey === me).length >= SAVES_EACH)
@@ -218,6 +261,7 @@ export function createServer(o: {
     all.push(e);
     o.persist?.(e);
     bridge.onEvent(e);
+    nudge(e);
   }
 
   /** What one person may read: their tugs, their chains, and the names of people in them. */

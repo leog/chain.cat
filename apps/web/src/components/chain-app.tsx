@@ -3,6 +3,7 @@
 import {
   accept,
   address,
+  agents,
   type Chain,
   chains,
   contact,
@@ -107,10 +108,13 @@ function Mailbox({ me }: { me: Me }) {
   }, [loadDesk]);
 
   const who = useMemo(() => names(events ?? []), [events]);
+  const bots = useMemo(() => agents(events ?? []), [events]);
   const label = useCallback(
     (pk: string) =>
-      who.has(pk) ? address(who.get(pk) as string) : `${pk.slice(0, 8)}…`,
-    [who],
+      who.has(pk)
+        ? address(who.get(pk) as string) + (bots.has(pk) ? " (agent)" : "")
+        : `${pk.slice(0, 8)}…`,
+    [who, bots],
   );
   const all = useMemo(
     () =>

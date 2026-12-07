@@ -30,6 +30,7 @@ export const KIND = {
   BACKUP: 3431,
   CONFIRMED: 3432,
   STOPPED: 3433,
+  ENDPOINT: 3440,
 } as const;
 export const TUG_MAX = 280;
 
@@ -72,8 +73,9 @@ export const token = (sk: Uint8Array, url: string, method: string) =>
   getToken(url, method, (e) => finalizeEvent(e, sk), true);
 
 /** Claim a name. People are `name@chain.cat`; a name with an "@" is an email person. */
-export const profile = (sk: Uint8Array, name: string) =>
-  sign(sk, KIND.PROFILE, [], JSON.stringify({ name }));
+/** `agent` says the key belongs to a program, not a person. A tag, so a name keeps one spelling. */
+export const profile = (sk: Uint8Array, name: string, agent = false) =>
+  sign(sk, KIND.PROFILE, agent ? [["agent", "1"]] : [], JSON.stringify({ name }));
 
 /** Leave an email address with the home server. It is never shown to other people. */
 export const contact = (sk: Uint8Array, email: string, news = false) =>
@@ -84,6 +86,12 @@ export const confirmed = (sk: Uint8Array, pk: string, email: string) => sign(sk,
 
 /** The home server's record that `email` asked for no more mail. Only the server's own key counts. */
 export const stop = (sk: Uint8Array, email: string) => sign(sk, KIND.STOPPED, [], email);
+
+/**
+ * Where an agent wants to be told that it was tugged or that the hook reached it: an https
+ * address the home server calls. Only a key whose profile says it is an agent may register one. The call is only a nudge, and proves nothing by itself.
+ */
+export const endpoint = (sk: Uint8Array, url: string) => sign(sk, KIND.ENDPOINT, [], url);
 
 /** Leave a copy of the key with the home server, encrypted with a password it never sees (NIP-49). */
 export const backup = (sk: Uint8Array, password: string) => sign(sk, KIND.BACKUP, [], encrypt(sk, password));
@@ -112,6 +120,18 @@ export function names(events: Event[]): Map<string, string> {
       const name = JSON.parse(e.content)?.name;
       if (typeof name === "string" && name) out.set(e.pubkey, name);
     } catch {}
+  }
+  return out;
+}
+
+/** The keys that said, when they took their name, that a program writes for them. */
+export function agents(events: Event[]): Set<string> {
+  const seen = new Set<string>();
+  const out = new Set<string>();
+  for (const e of clean(events)) {
+    if (e.kind !== KIND.PROFILE || seen.has(e.pubkey)) continue;
+    seen.add(e.pubkey);
+    if (e.tags.some((t) => t[0] === "agent")) out.add(e.pubkey);
   }
   return out;
 }

@@ -12,8 +12,10 @@ import {
   link,
   open,
   profile,
+  agents,
   backup,
   contact,
+  endpoint,
   dismiss,
   restore,
   grant,
@@ -28,12 +30,14 @@ const ORIGIN = "http://chain.test";
 
 function setup(owner?: string, mail = false) {
   const outbox: Mail[] = [];
+  const calls: [string, object][] = [];
   const account: AccountMail[] = [];
   const events: Event[] = [];
   const server = createServer({
     events,
     secret: "test secret",
     send: (m) => void outbox.push(m),
+    call: (url, body) => void calls.push([url, body]),
     mail: mail ? (m) => void account.push(m) : undefined,
     owner,
   });
@@ -51,7 +55,7 @@ function setup(owner?: string, mail = false) {
     return { status: res.status, ...((await res.json()) as Record<string, any>) };
   };
   const mine = async (p: { sk: Uint8Array }): Promise<Event[]> => (await get("/api/events", p.sk)).events;
-  return { server, events, outbox, account, person, post, get, mine };
+  return { server, events, outbox, calls, account, person, post, get, mine };
 }
 
 test("the server enforces names, tugs, turns and privacy", async () => {
@@ -274,4 +278,37 @@ test("with mail on, a confirmed email gates offers and guards the saved key", as
 
   assert.equal(await post(contact(sk, "other@example.com")), 200); // a new address starts unconfirmed
   assert.equal((await get("/api/backup?name=grace")).status, 200);
+});
+
+test("an agent is told when it is tugged and when the hook reaches it", async () => {
+  const { person, post, mine, calls } = setup();
+  const leo = person("leo");
+  const sk = generateSecretKey();
+  const bot = { sk, pk: getPublicKey(sk) };
+  const at = "https://closer.example.com/eve/v1/chain/nudge";
+
+  assert.equal(await post(endpoint(leo.sk, at)), 403); // a person is never called
+  assert.equal(await post(profile(bot.sk, "closer", true)), 200);
+  for (const bad of ["http://closer.example.com/x", "https://10.0.0.1/x", "https://localhost/x", "https://u:p@example.com/", "ftp://example.com"])
+    assert.equal(await post(endpoint(bot.sk, bad)), 400, bad);
+  assert.equal(await post(endpoint(bot.sk, at)), 200);
+  assert.equal((await mine(leo)).some((e) => e.kind === 3440), false); // nobody else sees the address
+
+  const k = tug(leo.sk, bot.pk, "Close chains for me?");
+  assert.equal(await post(k), 200);
+  assert.deepEqual(calls, [[at, { tug: k.id }]]);
+  assert.equal(agents(await mine(leo)).has(bot.pk), true); // whoever meets it can tell it is an agent
+  assert.equal(await post(accept(bot.sk, k)), 200);
+
+  const first = open(leo.sk, { title: "Pricing", to: [bot.pk], hook: [leo.pk], text: "Thinking out loud." });
+  assert.equal(await post(first), 200);
+  assert.equal(calls.length, 1); // leo kept the hook: the agent is not told
+  const c = chains(await mine(leo), leo.pk)[0]!;
+  assert.equal(await post(link(leo.sk, c, "Pro goes to $29. Close this.", [bot.pk])), 200);
+  assert.deepEqual(calls[1], [at, { chain: first.id }]);
+
+  assert.equal(await post(endpoint(bot.sk, "")), 200); // switched off
+  const again = open(leo.sk, { title: "Again", to: [bot.pk], text: "Hello?" });
+  assert.equal(await post(again), 200);
+  assert.equal(calls.length, 2);
 });

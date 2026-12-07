@@ -9,6 +9,7 @@ import {
 import type { Event } from "@chain/core";
 import { createServer, type Mail } from "@chain/server";
 import { neon } from "@neondatabase/serverless";
+import { after } from "next/server";
 
 type Server = ReturnType<typeof createServer>;
 const cache = globalThis as {
@@ -33,6 +34,20 @@ const options = (secret: string, pending: Promise<unknown>[] = []) => {
     send:
       mail ?? ((m: Mail) => console.log("[chain] email not delivered", m.to)),
     mail,
+    dev: !live,
+    // Nudging an agent happens after the answer is sent: by then the event is stored, so the
+    // agent can read it, and a slow agent never slows the person who wrote.
+    // ponytail: one try, no retry. Queue it if agents start missing their turn.
+    call: (url: string, body: object) =>
+      after(() =>
+        fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+          redirect: "error",
+          signal: AbortSignal.timeout(10_000),
+        }).catch((err) => console.error("[chain] agent not reached", err)),
+      ),
   };
 };
 
