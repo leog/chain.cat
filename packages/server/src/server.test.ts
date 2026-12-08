@@ -36,6 +36,7 @@ function setup(owner?: string, mail = false) {
   const server = createServer({
     events,
     secret: "test secret",
+    inboundToken: "inbound",
     send: (m) => void outbox.push(m),
     call: (url, body) => void calls.push([url, body]),
     mail: mail ? (m) => void account.push(m) : undefined,
@@ -129,12 +130,12 @@ test("an email person gets mail on their turn and replies by email", async () =>
   assert.match(outbox.at(-1)!.text, /Shipping March 1[\s\S]*locked/);
   assert.equal(outbox.at(-1)!.replyTo, undefined);
 
-  // Ana stops all mail: nothing more is sent to her, and nobody can invite her again.
+  // Ana stops all mail: nothing more is sent to her, and nobody can write to her or invite her again.
   const sent = outbox.length;
   const stopToken = decodeURIComponent(/stop=(\S+)/.exec(mail.text)![1]!);
   assert.equal(await act("stop", stopToken.replace("ana@", "bob@")), 400);
   assert.equal(await act("stop", stopToken), 200);
-  assert.equal(await post(open(leo.sk, { ...pricing, title: "Again" })), 200);
+  assert.equal(await post(open(leo.sk, { ...pricing, title: "Again" })), 403);
   assert.equal(outbox.length, sent);
   assert.equal(await post(tug(person("zoe").sk, ana, "")), 403);
 

@@ -57,7 +57,8 @@ export function createServer(o: {
     all.some((e) => e.kind === KIND.STOPPED && e.pubkey === getPublicKey(notary) && e.content === email.toLowerCase());
   const footer = (email: string) =>
     `\n\n--\nStop all mail from Chain to this address: https://${domain}/?stop=${seal(`stop:${email.toLowerCase()}`, NEVER)}.${encodeURIComponent(email.toLowerCase())}`;
-  const bridge = createBridge({ events: all, secret: o.secret, domain, send: o.send, publish, stopped, footer });
+  const replies = Boolean(o.inboundToken);
+  const bridge = createBridge({ events: all, secret: o.secret, domain, send: o.send, publish, stopped, footer, replies });
   const outside = (pk: string) => names(all).get(pk)?.includes("@") ?? false;
   /** How many of this person's recent events went out as email: invitations, or links in chains with outside people. */
   function mailed(me: string, kind: "invites" | "links") {
@@ -101,7 +102,7 @@ export function createServer(o: {
         from: system,
         to: email,
         subject: `${from} would like to write to you`,
-        text: `${from} would like to write to you through Chain (${domain}), a way to talk that sits between email and chat.\n\nNothing they write reaches you unless you allow it:\n${at}/?allow=${seal(`allow:${e.id}`, until(30 * DAY))}.${e.id}\n\nIf you allow it, their messages arrive as email and you answer by replying.${footer(email)}`,
+        text: `${from} would like to write to you through Chain (${domain}), a way to talk that sits between email and chat.\n\nNothing they write reaches you unless you allow it:\n${at}/?allow=${seal(`allow:${e.id}`, until(30 * DAY))}.${e.id}\n\nIf you allow it, their messages arrive as email${replies ? " and you answer by replying." : ". Answering by email is not connected yet."}${footer(email)}`,
         once: `invite/${e.id}`,
       }),
     ).catch((err) => console.error("[chain] email failed", err));
@@ -229,6 +230,9 @@ export function createServer(o: {
         if (!c) return "invalid: the hook must go to at least one participant";
         const known = contacts(all, me);
         if (c.participants.some((p) => p !== me && !known.has(p))) return "restricted: tug first";
+        // Mail to a stopped address is never sent, so say so instead of opening a chain nobody reads.
+        if (c.participants.some((p) => outside(p) && stopped(names(all).get(p) ?? "")))
+          return "restricted: that address asked for no more mail from Chain";
         return c.participants.some(outside) && mailed(me, "links") >= MAILS_EACH
           ? "restricted: that is enough email for one day"
           : undefined;

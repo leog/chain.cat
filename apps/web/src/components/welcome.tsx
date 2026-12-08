@@ -425,7 +425,7 @@ const landed = {
   ],
   allow: (d: { from?: string }) => [
     "Allowed",
-    `${d.from}@${DOMAIN} can now write to you. Their messages arrive as email, and you answer by replying.`,
+    `${d.from}@${DOMAIN} can now write to you. Their messages arrive as email. Answering by email is not connected yet.`,
   ],
   stop: (d: { email?: string }) => [
     "Stopped",

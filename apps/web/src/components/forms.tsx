@@ -160,8 +160,8 @@ export function NewChain({
         />
         <p className="text-pretty text-xs text-muted-foreground">
           People on <span translate="no">Chain</span> must have accepted a tug
-          from you. Any other email address works straight away: they get an
-          email when it is their turn.
+          from you. An email address is sent an invitation first. For now it
+          can only read: answering by email is not connected yet.
         </p>
       </Field>
       <Field name="title" label="Title" error={errors.title}>

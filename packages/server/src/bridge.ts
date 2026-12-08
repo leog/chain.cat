@@ -50,6 +50,8 @@ export function createBridge(o: {
   stopped(email: string): boolean;
   /** The closing lines of every mail to an outside address: how to stop them all. */
   footer(email: string): string;
+  /** Is incoming mail connected? Without it no mail offers a reply address or says to reply. */
+  replies: boolean;
 }) {
   const hmac = (s: string) => createHmac("sha256", o.secret).update(s).digest();
   // ponytail: every email person's key derives from one server secret, so nothing is stored
@@ -94,12 +96,16 @@ export function createBridge(o: {
       send({
         from: author && !author.includes("@") ? `${author} <${author}@${o.domain}>` : system,
         to: email,
-        replyTo: c.locked ? undefined : `reply+${c.id.slice(0, 24)}.${mac(c.id, email)}@${o.domain}`,
+        replyTo: c.locked || !o.replies ? undefined : `reply+${c.id.slice(0, 24)}.${mac(c.id, email)}@${o.domain}`,
         subject: oneLine(`${c.links.length > 1 ? "Re: " : ""}${c.title || "(untitled)"}`),
         // What people wrote is quoted, so nothing in it can pass for another speaker or for Chain.
         text: [
           ...unseen.map((l) => `${who.get(l.pubkey) ?? "Someone"}:\n${l.content.replace(/^/gm, "> ")}`),
-          c.locked ? "This chain is locked." : "It is your turn. Reply to this email to add your link.",
+          c.locked
+            ? "This chain is locked."
+            : o.replies
+              ? "It is your turn. Reply to this email to add your link."
+              : "Answering by email is not connected yet, so a reply to this email will not arrive.",
         ].join("\n\n"),
         once: `chain/${e.id}/${p.slice(0, 16)}`,
       });
