@@ -13,7 +13,7 @@ You are given the chain: its title, the people in it, and the links in order.
 
    Decided: one or two plain sentences.
    Owed: who does what, by when. One line per person.
-   Open: anything left unresolved.
+   Open: anything left unresolved. Never write this line when nothing is.
 
 3. If it cannot be closed yet, because a question is unanswered or people disagree, call `pass_hook` instead. Say in one or two sentences what is missing, and hand the hook to the person who has to answer.
 
